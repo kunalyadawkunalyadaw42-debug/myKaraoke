@@ -134,7 +134,7 @@ class KaraokeRecorderMixer(private val context: Context) {
                             AudioFormat.CHANNEL_OUT_MONO,
                             AudioFormat.ENCODING_PCM_16BIT
                         ).coerceAtLeast(2048)
-                        monitorTrack = AudioTrack.Builder()
+                        val trackBuilder = AudioTrack.Builder()
                             .setAudioAttributes(
                                 AudioAttributes.Builder()
                                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -150,8 +150,10 @@ class KaraokeRecorderMixer(private val context: Context) {
                             )
                             .setBufferSizeInBytes(minTrackBytes)
                             .setTransferMode(AudioTrack.MODE_STREAM)
-                            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                            .build()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            trackBuilder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                        }
+                        monitorTrack = trackBuilder.build()
                         monitorTrack.play()
                     } catch (e: Exception) {
                         Log.w("KaraokeRecorderMixer", "Monitor AudioTrack unavailable: ${e.message}")

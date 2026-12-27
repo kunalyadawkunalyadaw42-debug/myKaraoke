@@ -309,7 +309,9 @@ private fun MyKaraokeApp(
             syncingSources = syncingSources,
             onToggleSyncToFavorites = viewModel::setSyncToFavorites,
             onSaveInput = viewModel::saveLinkedAccountInput,
-            onWebLoginCompleted = viewModel::onWebLoginCompleted,
+            onWebLoginCompleted = { src, signedIn, links, titles ->
+                viewModel.onWebLoginCompleted(src, signedIn, links, titles)
+            },
             onSyncSource = viewModel::syncLinkedSource,
             onSyncAll = viewModel::syncAllLinkedAccounts,
             onDisconnectSource = viewModel::disconnectLinkedSource,

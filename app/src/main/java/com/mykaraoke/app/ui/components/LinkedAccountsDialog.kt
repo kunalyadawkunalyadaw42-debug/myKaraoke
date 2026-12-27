@@ -63,6 +63,7 @@ import com.dotmelo.music.R
 import com.mykaraoke.app.data.AccountTasteManager
 import com.mykaraoke.app.data.LinkedAccountState
 import com.mykaraoke.app.data.LinkedSource
+import org.json.JSONObject
 
 @Composable
 fun LinkedAccountsDialog(
@@ -72,7 +73,7 @@ fun LinkedAccountsDialog(
     syncingSources: Set<LinkedSource>,
     onToggleSyncToFavorites: (Boolean) -> Unit,
     onSaveInput: (LinkedSource, String) -> Unit,
-    onWebLoginCompleted: (LinkedSource, Boolean) -> Unit,
+    onWebLoginCompleted: (LinkedSource, Boolean, List<String>, List<String>) -> Unit,
     onSyncSource: (LinkedSource) -> Unit,
     onSyncAll: () -> Unit,
     onDisconnectSource: (LinkedSource) -> Unit,
@@ -99,7 +100,7 @@ fun LinkedAccountsDialog(
                         fontSize = 17.sp
                     )
                     Text(
-                        text = "$connectedCount / ${LinkedSource.entries.size} sources linked • Taste Sync",
+                        text = "$connectedCount / ${LinkedSource.entries.size} linked • Taste & Playlists Sync",
                         color = MyKaraokeColors.NeonCyan,
                         fontSize = 11.sp
                     )
@@ -136,12 +137,11 @@ fun LinkedAccountsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Link your accounts or playlists so myKaraoke learns your favorite songs and artists for Home recommendations.",
+                    text = "Sign in to any platform, open your Library/Playlists or Liked Songs, and tap \"Sync Page\". Synced playlists appear in Library and guide Home recommendations.",
                     color = MyKaraokeColors.ChipTextUnselected,
-                    fontSize = 11.5.sp
+                    fontSize = 11.sp
                 )
 
-                // Learned taste preview
                 if (tasteArtists.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
@@ -175,7 +175,6 @@ fun LinkedAccountsDialog(
                     }
                 }
 
-                // Sync to favorites toggle
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MyKaraokeColors.BgDarkSecondary,
@@ -203,7 +202,6 @@ fun LinkedAccountsDialog(
                     }
                 }
 
-                // All 6 source cards
                 LinkedSource.entries.forEach { source ->
                     val state = accounts[source] ?: LinkedAccountState(source)
                     val isSyncing = syncingSources.contains(source)
@@ -228,10 +226,12 @@ fun LinkedAccountsDialog(
     webLoginSource?.let { src ->
         AccountWebLoginDialog(
             source = src,
+            initialUrl = src.loginUrl,
+            actionLabel = "Sync Page",
             onDismiss = { webLoginSource = null },
-            onCheckAndFinish = { signedInHint ->
+            onCheckAndFinish = { signedInHint, links, titles ->
                 webLoginSource = null
-                onWebLoginCompleted(src, signedInHint)
+                onWebLoginCompleted(src, signedInHint, links, titles)
             }
         )
     }
@@ -253,18 +253,16 @@ private fun SourceAccountCard(
     val statusText = when {
         state.syncedTrackCount > 0 -> {
             val ago = AccountTasteManager.formatLastSync(state.lastSyncedAtMs)
+            val plPart = if (state.syncedPlaylistCount > 0) " • ${state.syncedPlaylistCount} playlist" else ""
             val suffix = if (ago.isNotBlank()) " • $ago" else ""
-            "Synced ${state.syncedTrackCount} songs$suffix"
+            "Synced ${state.syncedTrackCount} songs$plPart$suffix"
         }
-        state.isWebSignedIn -> "Signed in"
+        state.isWebSignedIn -> "Signed in • Tap Web Login > Playlists > Sync Page"
         state.accountIdOrUrl.isNotBlank() -> "ID / Link saved"
         else -> "Not linked"
     }
 
-    val statusColor = when {
-        state.isConnected -> MyKaraokeColors.NeonGreen
-        else -> MyKaraokeColors.ChipTextUnselected
-    }
+    val statusColor = if (state.isConnected) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -312,7 +310,7 @@ private fun SourceAccountCard(
                         Text(
                             text = statusText,
                             color = statusColor,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -331,7 +329,7 @@ private fun SourceAccountCard(
                 Text(
                     text = src.hint,
                     color = MyKaraokeColors.ChipTextUnselected,
-                    fontSize = 10.5.sp
+                    fontSize = 10.sp
                 )
                 OutlinedTextField(
                     value = draftInput,
@@ -353,7 +351,7 @@ private fun SourceAccountCard(
                             .height(34.dp)
                     ) {
                         Text(
-                            text = if (state.isWebSignedIn) "Re-Login" else "Web Login",
+                            text = if (state.isWebSignedIn) "Open Library" else "Web Login",
                             fontSize = 11.sp,
                             maxLines = 1
                         )
@@ -410,13 +408,66 @@ private fun SourceAccountCard(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AccountWebLoginDialog(
+fun AccountWebLoginDialog(
     source: LinkedSource,
+    initialUrl: String = source.loginUrl,
+    actionLabel: String = "Sync Page",
     onDismiss: () -> Unit,
-    onCheckAndFinish: (Boolean) -> Unit
+    onCheckAndFinish: (Boolean, List<String>, List<String>) -> Unit
 ) {
     var pageLoading by remember { mutableStateOf(true) }
     var loginDetected by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    fun extractAndFinish() {
+        val wv = webViewRef
+        if (wv == null) {
+            onCheckAndFinish(loginDetected, emptyList(), emptyList())
+            return
+        }
+        val js = """
+            (function() {
+              try {
+                var links = [];
+                var titles = [];
+                var seen = {};
+                var anchors = document.querySelectorAll('a[href]');
+                for (var i = 0; i < anchors.length && links.length < 80; i++) {
+                  var href = anchors[i].href || '';
+                  if (!href || seen[href]) continue;
+                  if (href.indexOf('playlist') !== -1 || href.indexOf('list=') !== -1 || href.indexOf('/watch?v=') !== -1 || href.indexOf('/track/') !== -1) {
+                    seen[href] = 1;
+                    links.push(href);
+                    var t = (anchors[i].innerText || anchors[i].getAttribute('title') || '').trim().split('\n')[0].substring(0, 80);
+                    titles.push(t);
+                  }
+                }
+                return JSON.stringify({ links: links, titles: titles });
+              } catch(e) {
+                return JSON.stringify({ links: [], titles: [] });
+              }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            val links = ArrayList<String>()
+            val titles = ArrayList<String>()
+            runCatching {
+                val cleaned = if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                    JSONObject("{\"s\":$raw}").getString("s")
+                } else raw.orEmpty()
+                val obj = JSONObject(cleaned)
+                val lArr = obj.optJSONArray("links")
+                val tArr = obj.optJSONArray("titles")
+                if (lArr != null) {
+                    for (i in 0 until lArr.length()) {
+                        links.add(lArr.optString(i))
+                        titles.add(tArr?.optString(i).orEmpty())
+                    }
+                }
+            }
+            onCheckAndFinish(loginDetected, links, titles)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -453,7 +504,7 @@ private fun AccountWebLoginDialog(
                         Spacer(Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sign in: ${source.label}",
+                                text = source.label,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
@@ -461,9 +512,9 @@ private fun AccountWebLoginDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (loginDetected) "Login detected! Tap Done to sync."
-                                else if (pageLoading) "Loading ${source.loginUrl}..."
-                                else "Sign in, then tap Done",
+                                text = if (loginDetected) "Signed in! Open Playlists/Likes & tap $actionLabel"
+                                else if (pageLoading) "Loading..."
+                                else "Sign in, then tap $actionLabel",
                                 color = if (loginDetected) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected,
                                 fontSize = 10.sp,
                                 maxLines = 1,
@@ -472,7 +523,7 @@ private fun AccountWebLoginDialog(
                         }
                     }
                     Button(
-                        onClick = { onCheckAndFinish(loginDetected) },
+                        onClick = { extractAndFinish() },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MyKaraokeColors.NeonGreen,
                             contentColor = MyKaraokeColors.BgDark
@@ -480,13 +531,41 @@ private fun AccountWebLoginDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
                     ) {
-                        Text("Done", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(actionLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Quick navigation chips: Home | My Playlists | Liked Songs
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MyKaraokeColors.BgDarkSecondary)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "Home" to source.loginUrl,
+                        "My Playlists" to source.libraryUrl,
+                        "Liked Songs" to source.likedUrl
+                    ).forEach { (label, url) ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MyKaraokeColors.CardDark,
+                            border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
+                            modifier = Modifier.clickable { webViewRef?.loadUrl(url) }
+                        ) {
+                            Text(
+                                text = label,
+                                color = MyKaraokeColors.NeonCyan,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -498,7 +577,6 @@ private fun AccountWebLoginDialog(
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
-                                    databaseEnabled = true
                                     cacheMode = WebSettings.LOAD_DEFAULT
                                     useWideViewPort = true
                                     loadWithOverviewMode = true
@@ -514,7 +592,9 @@ private fun AccountWebLoginDialog(
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         pageLoading = false
                                         val cookies = runCatching {
-                                            cm.getCookie(source.cookieDomain).orEmpty() + "; " + cm.getCookie(url ?: "").orEmpty()
+                                            cm.getCookie(source.cookieDomain).orEmpty() + "; " +
+                                                cm.getCookie("https://music.youtube.com").orEmpty() + "; " +
+                                                cm.getCookie(url ?: "").orEmpty()
                                         }.getOrDefault("")
                                         if (source.hasAuthCookie(cookies)) {
                                             loginDetected = true
@@ -522,7 +602,7 @@ private fun AccountWebLoginDialog(
                                         }
                                     }
                                 }
-                                loadUrl(source.loginUrl)
+                                loadUrl(initialUrl)
                             }
                         }
                     )

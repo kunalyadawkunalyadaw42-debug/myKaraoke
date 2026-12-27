@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -25,6 +27,8 @@ enum class LinkedSource(
     val id: String,
     val label: String,
     val loginUrl: String,
+    val libraryUrl: String,
+    val likedUrl: String,
     val cookieDomain: String,
     val placeholder: String,
     val hint: String,
@@ -35,19 +39,23 @@ enum class LinkedSource(
         id = "youtube",
         label = "YouTube / YT Music",
         loginUrl = "https://music.youtube.com/",
+        libraryUrl = "https://music.youtube.com/library/playlists",
+        likedUrl = "https://music.youtube.com/playlist?list=LM",
         cookieDomain = "https://www.youtube.com",
         placeholder = "Playlist URL (list=...) or @handle / favorite artist",
-        hint = "Sign in to sync Liked Music (LL), or paste any playlist URL / favorite artists.",
+        hint = "Sign in & tap \"Sync This Page\" on Library/Liked Music to pull ALL playlists & liked songs.",
         sourceFilter = MusicSourceFilter.YOUTUBE,
-        authCookieKeys = listOf("SAPISID=", "__Secure-3PSID=", "SID=")
+        authCookieKeys = listOf("SAPISID=", "__Secure-3PAPISID=", "__Secure-3PSID=", "SID=")
     ),
     SPOTIFY(
         id = "spotify",
         label = "Spotify",
         loginUrl = "https://open.spotify.com/",
+        libraryUrl = "https://open.spotify.com/collection/playlists",
+        likedUrl = "https://open.spotify.com/collection/tracks",
         cookieDomain = "https://open.spotify.com",
         placeholder = "Spotify playlist URL or favorite artist/mood",
-        hint = "Sign in to link your account, or paste a public playlist link to import songs.",
+        hint = "Sign in & open Library Playlists, then tap \"Sync This Page\" to import all playlists.",
         sourceFilter = MusicSourceFilter.SPOTIFY,
         authCookieKeys = listOf("sp_dc=")
     ),
@@ -55,9 +63,11 @@ enum class LinkedSource(
         id = "jiosaavn",
         label = "JioSaavn",
         loginUrl = "https://www.jiosaavn.com/",
+        libraryUrl = "https://www.jiosaavn.com/my-music",
+        likedUrl = "https://www.jiosaavn.com/my-music/songs",
         cookieDomain = "https://www.jiosaavn.com",
         placeholder = "JioSaavn playlist link or favorite singer/mood",
-        hint = "Sign in or paste your favorite JioSaavn playlist / singer names.",
+        hint = "Sign in & open My Music, then tap \"Sync This Page\" or paste a playlist link.",
         sourceFilter = MusicSourceFilter.JIOSAAVN,
         authCookieKeys = listOf("AT=", "L=", "jiosaavn_session")
     ),
@@ -65,9 +75,11 @@ enum class LinkedSource(
         id = "apple",
         label = "Apple Music",
         loginUrl = "https://music.apple.com/",
+        libraryUrl = "https://music.apple.com/library/recently-added",
+        likedUrl = "https://music.apple.com/library/songs",
         cookieDomain = "https://music.apple.com",
         placeholder = "Favorite artists, genres, or playlist name",
-        hint = "Sign in to Apple Music or enter your favorite artists to tune recommendations.",
+        hint = "Sign in to Apple Music & open Library, or enter your favorite artists.",
         sourceFilter = MusicSourceFilter.APPLE_MUSIC,
         authCookieKeys = listOf("media-user-token=", "mz_at0=", "itspod=")
     ),
@@ -75,9 +87,11 @@ enum class LinkedSource(
         id = "audius",
         label = "Audius",
         loginUrl = "https://audius.co/",
+        libraryUrl = "https://audius.co/favorites",
+        likedUrl = "https://audius.co/favorites",
         cookieDomain = "https://audius.co",
         placeholder = "Audius @handle or favorite artist/genre",
-        hint = "Sign in or enter an Audius handle / genre to pull matching tracks.",
+        hint = "Sign in & open Favorites, or enter your Audius @handle / genre.",
         sourceFilter = MusicSourceFilter.AUDIUS,
         authCookieKeys = listOf("audius", "session=", "auth_token")
     ),
@@ -85,9 +99,11 @@ enum class LinkedSource(
         id = "amazon",
         label = "Amazon Music",
         loginUrl = "https://music.amazon.in/",
+        libraryUrl = "https://music.amazon.in/my/playlists",
+        likedUrl = "https://music.amazon.in/my/songs",
         cookieDomain = "https://music.amazon.in",
         placeholder = "Favorite artists, playlists, or mood keywords",
-        hint = "Sign in to Amazon Music or add your favorite artists for recommendations.",
+        hint = "Sign in & open My Playlists, or add your favorite artists.",
         sourceFilter = MusicSourceFilter.AMAZON,
         authCookieKeys = listOf("at-acbin=", "sess-at-acbin=", "at-main=", "x-main=")
     );
@@ -103,16 +119,19 @@ data class LinkedAccountState(
     val accountIdOrUrl: String = "",
     val isWebSignedIn: Boolean = false,
     val syncedTrackCount: Int = 0,
+    val syncedPlaylistCount: Int = 0,
     val lastSyncedAtMs: Long = 0L,
-    val learnedArtists: List<String> = emptyList()
+    val learnedArtists: List<String> = emptyList(),
+    val discoveredPlaylistUrls: List<String> = emptyList()
 ) {
     val isConnected: Boolean
-        get() = isWebSignedIn || accountIdOrUrl.isNotBlank() || syncedTrackCount > 0
+        get() = isWebSignedIn || accountIdOrUrl.isNotBlank() || syncedTrackCount > 0 || discoveredPlaylistUrls.isNotEmpty()
 }
 
 data class AccountSyncResult(
     val source: LinkedSource,
     val tracks: List<MusicTrack>,
+    val playlistsImported: Int,
     val learnedArtists: List<String>,
     val message: String
 )
@@ -122,8 +141,8 @@ object AccountTasteManager {
     private const val PREFS = "mykaraoke_linked_accounts_v1"
     private const val KEY_SYNC_TO_FAVS = "sync_to_favorites"
     private const val KEY_STATE_PREFIX = "src_state_"
-    private const val UA =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private var loaded = false
     private val _accounts = MutableStateFlow<Map<LinkedSource, LinkedAccountState>>(
@@ -168,11 +187,29 @@ object AccountTasteManager {
         persistState(context, updated)
     }
 
-    fun markWebLoginUpdated(context: Context, source: LinkedSource, signedInHint: Boolean = false) {
+    fun markWebLoginUpdated(
+        context: Context,
+        source: LinkedSource,
+        signedInHint: Boolean = false,
+        capturedLinks: List<String> = emptyList()
+    ) {
         ensureLoaded(context)
         val current = _accounts.value[source] ?: LinkedAccountState(source)
         val hasCookie = hasWebLoginCookie(source)
-        val updated = current.copy(isWebSignedIn = hasCookie || signedInHint)
+        val filteredPlaylists = capturedLinks
+            .map { it.trim() }
+            .filter {
+                when (source) {
+                    LinkedSource.SPOTIFY -> it.contains("/playlist/", true)
+                    LinkedSource.YOUTUBE -> it.contains("list=", true)
+                    else -> it.contains("playlist", true)
+                }
+            }
+        val mergedPlaylists = (filteredPlaylists + current.discoveredPlaylistUrls).distinct().take(20)
+        val updated = current.copy(
+            isWebSignedIn = hasCookie || signedInHint || current.isWebSignedIn,
+            discoveredPlaylistUrls = mergedPlaylists
+        )
         persistState(context, updated)
     }
 
@@ -199,22 +236,25 @@ object AccountTasteManager {
         ensureLoaded(context)
         val counts = linkedMapOf<String, Int>()
 
-        // 1. Artists learned from linked accounts
         _accounts.value.values.forEach { st ->
             st.learnedArtists.forEach { a ->
                 val clean = a.trim()
-                if (clean.length >= 2 && !clean.equals("Various Artists", true) && !clean.equals("Spotify Artist", true)) {
-                    counts[clean] = (counts[clean] ?: 0) + 3
+                if (clean.length >= 2 &&
+                    !clean.equals("Various Artists", true) &&
+                    !clean.equals("Spotify Artist", true) &&
+                    !clean.equals("YouTube Music", true) &&
+                    !clean.equals("YouTube", true)
+                ) {
+                    counts[clean] = (counts[clean] ?: 0) + 4
                 }
             }
             if (st.accountIdOrUrl.isNotBlank() && !st.accountIdOrUrl.startsWith("http", true) && !st.accountIdOrUrl.startsWith("@")) {
                 st.accountIdOrUrl.split(",", ";").map { it.trim() }.filter { it.length >= 2 }.forEach { term ->
-                    counts[term] = (counts[term] ?: 0) + 2
+                    counts[term] = (counts[term] ?: 0) + 3
                 }
             }
         }
 
-        // 2. Artists from on-device listening history & liked tracks
         runCatching {
             val stats = MusicLibraryStore.getListeningStats(context)
             stats.topArtists.take(6).forEach { (artist, plays) ->
@@ -234,34 +274,211 @@ object AccountTasteManager {
             .take(maxCount)
     }
 
-    fun getConnectedCount(context: Context): Int {
-        ensureLoaded(context)
-        return _accounts.value.values.count { it.isConnected }
+    fun getSyncedPlaylistNames(): Set<String> {
+        return LinkedSource.entries.map { "${it.label} •" }.toSet()
     }
 
-    suspend fun syncSource(context: Context, source: LinkedSource): AccountSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncSource(
+        context: Context,
+        source: LinkedSource,
+        capturedLinks: List<String> = emptyList(),
+        capturedTitles: List<String> = emptyList()
+    ): AccountSyncResult = withContext(Dispatchers.IO) {
         ensureLoaded(context)
         val state = _accounts.value[source] ?: LinkedAccountState(source)
         val input = state.accountIdOrUrl.trim()
-        val cookieStr = runCatching {
-            CookieManager.getInstance().getCookie(source.cookieDomain).orEmpty()
-        }.getOrDefault("")
+        val cookieStr = if (source == LinkedSource.YOUTUBE) {
+            CrossPlatformLikeSync.getYouTubeCookies()
+        } else {
+            runCatching { CookieManager.getInstance().getCookie(source.cookieDomain).orEmpty() }.getOrDefault("")
+        }
         val isSignedIn = state.isWebSignedIn || source.hasAuthCookie(cookieStr)
 
-        val tracks: List<MusicTrack> = when (source) {
-            LinkedSource.YOUTUBE -> syncYouTube(input, isSignedIn, cookieStr)
-            LinkedSource.SPOTIFY -> syncSpotify(input)
-            LinkedSource.JIOSAAVN -> syncCatalogSource(input, MusicSourceFilter.JIOSAAVN, "jiosaavn.com")
-            LinkedSource.APPLE_MUSIC -> syncCatalogSource(input, MusicSourceFilter.APPLE_MUSIC, "music.apple.com")
-            LinkedSource.AUDIUS -> syncCatalogSource(input, MusicSourceFilter.AUDIUS, "audius.co")
-            LinkedSource.AMAZON -> syncCatalogSource(input, MusicSourceFilter.AMAZON, "music.amazon")
-        }.distinctBy { it.id }.take(35)
+        val discoveredPlaylists = (
+            capturedLinks.filter {
+                when (source) {
+                    LinkedSource.SPOTIFY -> it.contains("/playlist/", true)
+                    LinkedSource.YOUTUBE -> it.contains("list=", true)
+                    else -> it.contains("playlist", true)
+                }
+            } + state.discoveredPlaylistUrls
+        ).distinct().take(20)
 
-        val learnedArtists = tracks
+        val importedPlaylists = mutableListOf<Pair<String, List<MusicTrack>>>()
+        val allTracks = ArrayList<MusicTrack>()
+
+        when (source) {
+            LinkedSource.YOUTUBE -> {
+                // 1. Direct video links captured from logged-in WebView DOM
+                val domTracks = buildYouTubeDomTracks(capturedLinks, capturedTitles)
+                if (domTracks.isNotEmpty()) {
+                    importedPlaylists.add("YouTube • Page Sync" to domTracks)
+                    allTracks.addAll(domTracks)
+                }
+
+                // 2. Explicit playlist URL in input
+                extractYouTubePlaylistId(input)?.let { listId ->
+                    val plTracks = fetchYouTubePlaylistTracks(listId, cookieStr)
+                    if (plTracks.isNotEmpty()) {
+                        importedPlaylists.add("YouTube • Playlist" to plTracks)
+                        allTracks.addAll(plTracks)
+                    }
+                }
+
+                // 3. Discovered playlist IDs from WebView Library (plus Liked Music LL/LM if signed in)
+                val plIds = buildList {
+                    discoveredPlaylists.forEach { url ->
+                        extractYouTubePlaylistId(url)?.let { add(it) }
+                    }
+                    if (isSignedIn && cookieStr.isNotBlank()) {
+                        add("LM")
+                        add("LL")
+                    }
+                }.distinct().take(8)
+
+                plIds.forEach { plId ->
+                    val plTracks = fetchYouTubePlaylistTracks(plId, cookieStr)
+                    if (plTracks.isNotEmpty()) {
+                        val name = when (plId) {
+                            "LM" -> "YouTube • Liked Music"
+                            "LL" -> "YouTube • Liked Videos"
+                            else -> "YouTube • List ${plId.take(6)}"
+                        }
+                        importedPlaylists.add(name to plTracks)
+                        allTracks.addAll(plTracks)
+                    }
+                }
+
+                // 4. InnerTube authenticated playlists/history browse when signed in
+                if (isSignedIn && CrossPlatformLikeSync.hasSapisid(cookieStr)) {
+                    val innerTracks = fetchYouTubeMusicBrowse(cookieStr, "FEmusic_liked_videos")
+                        .ifEmpty { fetchYouTubeMusicBrowse(cookieStr, "FEmusic_history") }
+                    if (innerTracks.isNotEmpty()) {
+                        importedPlaylists.add("YouTube • Account History" to innerTracks)
+                        allTracks.addAll(innerTracks)
+                    }
+                }
+
+                // 5. Fallback keyword / handle search
+                if (allTracks.isEmpty()) {
+                    val query = extractQueryTerms(input)
+                    if (query.isNotBlank()) {
+                        val found = runCatching { YouTubeNewPipeSource.searchSongs(query, 24) }.getOrDefault(emptyList())
+                        if (found.isNotEmpty()) {
+                            importedPlaylists.add("YouTube • $query" to found)
+                            allTracks.addAll(found)
+                        }
+                    }
+                }
+            }
+
+            LinkedSource.SPOTIFY -> {
+                // 1. Explicit playlist or track URL
+                SpotifySource.extractSpotifyPlaylistId(input)?.let { plId ->
+                    val (_, list) = SpotifySource.fetchPlaylistTracks(plId)
+                    if (list.isNotEmpty()) {
+                        val plTitle = list.firstOrNull()?.album?.ifBlank { "Playlist" } ?: "Playlist"
+                        importedPlaylists.add("Spotify • $plTitle" to list)
+                        allTracks.addAll(list)
+                    }
+                }
+                SpotifySource.extractSpotifyTrackId(input)?.let { trId ->
+                    SpotifySource.fetchTrackById(trId)?.let { allTracks.add(it) }
+                }
+
+                // 2. EVERY playlist link captured from signed-in Spotify WebView!
+                val spIds = discoveredPlaylists
+                    .mapNotNull { SpotifySource.extractSpotifyPlaylistId(it) }
+                    .distinct()
+                    .take(10)
+                spIds.forEach { plId ->
+                    val (_, list) = SpotifySource.fetchPlaylistTracks(plId)
+                    if (list.isNotEmpty()) {
+                        val plTitle = list.firstOrNull()?.album?.ifBlank { "Mix ${plId.take(5)}" } ?: "Mix ${plId.take(5)}"
+                        importedPlaylists.add("Spotify • $plTitle" to list)
+                        allTracks.addAll(list)
+                    }
+                }
+
+                // 3. Direct track links captured from Spotify WebView (e.g. Liked Songs DOM!)
+                capturedLinks.filter { it.contains("/track/", true) }.distinct().take(15).forEach { url ->
+                    SpotifySource.extractSpotifyTrackId(url)?.let { trId ->
+                        runCatching { SpotifySource.fetchTrackById(trId) }.getOrNull()?.let { allTracks.add(it) }
+                    }
+                }
+
+                // 4. Fallback search from artist/mood input or captured DOM titles
+                if (allTracks.isEmpty()) {
+                    val query = extractQueryTerms(input)
+                        .ifBlank { capturedTitles.firstOrNull().orEmpty() }
+                    if (query.isNotBlank()) {
+                        val found = MusicRepository.searchTracks(query, limit = 24, filter = MusicSourceFilter.SPOTIFY)
+                        if (found.isNotEmpty()) {
+                            importedPlaylists.add("Spotify • $query" to found)
+                            allTracks.addAll(found)
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                val queryCandidates = buildList {
+                    val q = extractQueryTerms(input)
+                    if (q.isNotBlank()) add(q)
+                    capturedTitles.take(4).forEach { if (it.length in 3..60) add(it) }
+                }.distinct().take(4)
+
+                for (q in queryCandidates) {
+                    val found = runCatching {
+                        MusicRepository.searchTracks(q, limit = 16, filter = source.sourceFilter)
+                    }.getOrDefault(emptyList())
+                    if (found.isNotEmpty()) allTracks.addAll(found)
+                }
+                if (allTracks.isNotEmpty()) {
+                    val label = if (queryCandidates.isNotEmpty()) queryCandidates.first().take(18) else "Taste"
+                    importedPlaylists.add("${source.label} • $label" to allTracks.distinctBy { it.id })
+                }
+            }
+        }
+
+        val uniqueTracks = allTracks.distinctBy { it.id }.take(120)
+
+        // Persist EACH synced playlist individually in Library!
+        var playlistSavedCount = 0
+        importedPlaylists.forEach { (plName, plTracks) ->
+            val cleanTracks = plTracks.distinctBy { it.id }
+            if (cleanTracks.isNotEmpty()) {
+                val existing = MusicLibraryStore.getPlaylists(context).firstOrNull { it.name.equals(plName, true) }
+                val pl = existing ?: MusicLibraryStore.createPlaylist(context, plName)
+                cleanTracks.forEach { tr -> MusicLibraryStore.addTrackToPlaylist(context, pl.id, tr) }
+                playlistSavedCount++
+            }
+        }
+        // Also ensure a combined "<Source> • All Synced" list when tracks were added without a playlist
+        if (uniqueTracks.isNotEmpty() && playlistSavedCount == 0) {
+            val plName = "${source.label} • Synced"
+            val existing = MusicLibraryStore.getPlaylists(context).firstOrNull { it.name.equals(plName, true) }
+            val pl = existing ?: MusicLibraryStore.createPlaylist(context, plName)
+            uniqueTracks.forEach { tr -> MusicLibraryStore.addTrackToPlaylist(context, pl.id, tr) }
+            playlistSavedCount++
+        }
+
+        // Optional: also copy top synced likes to Favorites
+        if (uniqueTracks.isNotEmpty() && _syncToFavorites.value) {
+            val likedIds = MusicPlayerController.state.value.likedIds
+            uniqueTracks.take(20).forEach { tr ->
+                if (!likedIds.contains(tr.id)) {
+                    runCatching { MusicPlayerController.toggleLike(context, tr) }
+                }
+            }
+        }
+
+        val learnedArtists = uniqueTracks
             .map { it.artist.substringBefore(",").substringBefore("•").trim() }
             .filter {
                 it.length >= 2 &&
                     !it.equals("YouTube", true) &&
+                    !it.equals("YouTube Music", true) &&
                     !it.equals("Spotify Artist", true) &&
                     !it.equals("Various Artists", true)
             }
@@ -270,91 +487,140 @@ object AccountTasteManager {
             .entries
             .sortedByDescending { it.value }
             .map { it.key }
-            .take(10)
-
-        if (tracks.isNotEmpty()) {
-            // Save into a dedicated synced playlist in Library
-            val playlistName = "${source.label} Taste"
-            val existing = MusicLibraryStore.getPlaylists(context).firstOrNull { it.name.equals(playlistName, true) }
-            val pl = existing ?: MusicLibraryStore.createPlaylist(context, playlistName)
-            tracks.forEach { tr ->
-                MusicLibraryStore.addTrackToPlaylist(context, pl.id, tr)
-            }
-
-            if (_syncToFavorites.value) {
-                val likedIds = MusicPlayerController.state.value.likedIds
-                tracks.take(15).forEach { tr ->
-                    if (!likedIds.contains(tr.id)) {
-                        runCatching { MusicPlayerController.toggleLike(context, tr) }
-                    }
-                }
-            }
-        }
+            .take(12)
 
         val updated = state.copy(
             isWebSignedIn = isSignedIn,
-            syncedTrackCount = if (tracks.isNotEmpty()) tracks.size else state.syncedTrackCount,
-            lastSyncedAtMs = if (tracks.isNotEmpty()) System.currentTimeMillis() else state.lastSyncedAtMs,
-            learnedArtists = if (learnedArtists.isNotEmpty()) learnedArtists else state.learnedArtists
+            syncedTrackCount = if (uniqueTracks.isNotEmpty()) uniqueTracks.size else state.syncedTrackCount,
+            syncedPlaylistCount = (playlistSavedCount).coerceAtLeast(state.syncedPlaylistCount),
+            lastSyncedAtMs = if (uniqueTracks.isNotEmpty()) System.currentTimeMillis() else state.lastSyncedAtMs,
+            learnedArtists = if (learnedArtists.isNotEmpty()) learnedArtists else state.learnedArtists,
+            discoveredPlaylistUrls = discoveredPlaylists
         )
         persistState(context, updated)
 
         val msg = when {
-            tracks.isNotEmpty() -> "Synced ${tracks.size} songs from ${source.label}!"
-            isSignedIn && input.isBlank() -> "${source.label} linked! Paste a public playlist URL or favorite artists to import songs."
-            input.isBlank() -> "Enter a playlist URL, @handle, or favorite artist for ${source.label}."
-            else -> "No tracks found yet for ${source.label}. Check the link or sign in first."
+            uniqueTracks.isNotEmpty() ->
+                "Synced ${uniqueTracks.size} songs (${playlistSavedCount} playlist) from ${source.label}!"
+            isSignedIn ->
+                "${source.label} connected! Open Library/Playlists in Web Login & tap \"Sync This Page\" (or paste a playlist link)."
+            input.isBlank() ->
+                "Sign in or paste a playlist link / favorite artist for ${source.label}."
+            else ->
+                "No songs found yet for ${source.label}. Check the link or tap Web Login."
         }
-        AccountSyncResult(source, tracks, learnedArtists, msg)
+        AccountSyncResult(source, uniqueTracks, playlistSavedCount, learnedArtists, msg)
     }
 
-    private suspend fun syncSpotify(input: String): List<MusicTrack> {
-        if (input.isBlank()) return emptyList()
-        SpotifySource.extractSpotifyPlaylistId(input)?.let { plId ->
-            val (_, list) = SpotifySource.fetchPlaylistTracks(plId)
-            if (list.isNotEmpty()) return list
+    private fun buildYouTubeDomTracks(links: List<String>, titles: List<String>): List<MusicTrack> {
+        val out = ArrayList<MusicTrack>()
+        val seen = HashSet<String>()
+        links.forEachIndexed { idx, link ->
+            val vid = Regex("""(?:v=|youtu\.be/)([A-Za-z0-9_-]{6,15})""").find(link)?.groupValues?.getOrNull(1)
+            if (vid != null && seen.add(vid)) {
+                val rawTitle = titles.getOrNull(idx).orEmpty().trim()
+                val title = if (rawTitle.length >= 2) rawTitle else "YouTube Track ($vid)"
+                out.add(
+                    MusicTrack(
+                        id = "yt_$vid",
+                        title = title,
+                        artist = "YouTube Synced",
+                        imageUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                        youtubeUrl = "https://www.youtube.com/watch?v=$vid",
+                        sourceTag = "YT SYNC"
+                    )
+                )
+            }
         }
-        SpotifySource.extractSpotifyTrackId(input)?.let { trId ->
-            SpotifySource.fetchTrackById(trId)?.let { return listOf(it) }
-        }
-        val query = extractQueryTerms(input)
-        return if (query.isNotBlank()) {
-            MusicRepository.searchTracks(query, limit = 20, filter = MusicSourceFilter.SPOTIFY)
-        } else emptyList()
+        return out.take(40)
     }
 
-    private suspend fun syncYouTube(input: String, isSignedIn: Boolean, cookieStr: String): List<MusicTrack> {
-        val listId = extractYouTubePlaylistId(input)
-        if (listId != null) {
-            val plTracks = fetchYouTubePlaylistTracks(listId, cookieStr)
-            if (plTracks.isNotEmpty()) return plTracks
-        }
-        if (isSignedIn && cookieStr.isNotBlank() && listId == null) {
-            // Try user's Liked Music playlist (LL) using their WebView login cookies
-            val likedTracks = fetchYouTubePlaylistTracks("LL", cookieStr)
-            if (likedTracks.isNotEmpty()) return likedTracks
-        }
-        val query = extractQueryTerms(input)
-        return if (query.isNotBlank()) {
-            runCatching { YouTubeNewPipeSource.searchSongs(query, 20) }.getOrDefault(emptyList())
-        } else emptyList()
-    }
-
-    private suspend fun syncCatalogSource(
-        input: String,
-        filter: MusicSourceFilter,
-        domainHint: String
-    ): List<MusicTrack> {
-        if (input.isBlank()) return emptyList()
-        val query = if (input.contains(domainHint, ignoreCase = true)) {
-            input.substringBefore("?").trimEnd('/').substringAfterLast('/').replace('-', ' ').replace('_', ' ').trim()
-        } else {
-            extractQueryTerms(input)
-        }
-        if (query.isBlank()) return emptyList()
+    private fun fetchYouTubeMusicBrowse(cookieStr: String, browseId: String): List<MusicTrack> {
         return runCatching {
-            MusicRepository.searchTracks(query, limit = 20, filter = filter)
+            val sapisid = CrossPlatformLikeSync.extractCookieValue(cookieStr, "__Secure-3PAPISID")
+                .ifBlank { CrossPlatformLikeSync.extractCookieValue(cookieStr, "SAPISID") }
+            if (sapisid.isBlank()) return@runCatching emptyList()
+
+            val origin = "https://music.youtube.com"
+            val authHeader = CrossPlatformLikeSync.computeSapisidHash(sapisid, origin)
+            val bodyJson = JSONObject().apply {
+                put("context", JSONObject().apply {
+                    put("client", JSONObject().apply {
+                        put("clientName", "WEB_REMIX")
+                        put("clientVersion", "1.20250101.01.00")
+                        put("hl", "en")
+                    })
+                })
+                put("browseId", browseId)
+            }.toString()
+
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Origin", origin)
+                .header("Referer", "$origin/")
+                .header("Cookie", cookieStr)
+                .header("Authorization", authHeader)
+                .header("X-Origin", origin)
+                .header("Content-Type", "application/json")
+                .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val raw = NetClient.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                resp.body?.string().orEmpty()
+            }
+            val out = ArrayList<MusicTrack>()
+            collectMusicResponsiveRenderers(JSONObject(raw), out, maxItems = 40)
+            out
         }.getOrDefault(emptyList())
+    }
+
+    private fun collectMusicResponsiveRenderers(node: Any?, out: MutableList<MusicTrack>, maxItems: Int) {
+        if (node == null || out.size >= maxItems) return
+        when (node) {
+            is JSONObject -> {
+                val m = node.optJSONObject("musicResponsiveListItemRenderer")
+                if (m != null) {
+                    val videoId = m.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+                    if (videoId.length >= 6) {
+                        val cols = m.optJSONArray("flexColumns")
+                        val title = readFlexColumn(cols, 0)
+                        val artist = readFlexColumn(cols, 1).substringBefore("•").trim().ifBlank { "YouTube Music" }
+                        if (title.isNotBlank()) {
+                            out.add(
+                                MusicTrack(
+                                    id = "yt_$videoId",
+                                    title = title,
+                                    artist = artist,
+                                    imageUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                                    youtubeUrl = "https://www.youtube.com/watch?v=$videoId",
+                                    sourceTag = "YT SYNC"
+                                )
+                            )
+                        }
+                    }
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext() && out.size < maxItems) {
+                    collectMusicResponsiveRenderers(node.opt(keys.next()), out, maxItems)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    if (out.size >= maxItems) break
+                    collectMusicResponsiveRenderers(node.opt(i), out, maxItems)
+                }
+            }
+        }
+    }
+
+    private fun readFlexColumn(cols: JSONArray?, index: Int): String {
+        val textObj = cols?.optJSONObject(index)
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+            ?.optJSONObject("text")
+        return readText(textObj)
     }
 
     private fun extractQueryTerms(input: String): String {
@@ -372,7 +638,7 @@ object AccountTasteManager {
         if (input.isBlank()) return null
         val match = Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(input)
         if (match != null) return match.groupValues[1]
-        if (input.matches(Regex("""^(PL|LL|OLAK5uy_|RD)[A-Za-z0-9_-]{2,}$"""))) return input
+        if (input.matches(Regex("""^(PL|LL|LM|OLAK5uy_|RD)[A-Za-z0-9_-]{2,}$"""))) return input
         return null
     }
 
@@ -381,7 +647,7 @@ object AccountTasteManager {
             val url = "https://www.youtube.com/playlist?list=$playlistId"
             val reqBuilder = Request.Builder()
                 .url(url)
-                .header("User-Agent", UA)
+                .header("User-Agent", DESKTOP_UA)
                 .header("Accept-Language", "en-US,en;q=0.9")
             if (cookieStr.isNotBlank()) {
                 reqBuilder.header("Cookie", cookieStr)
@@ -392,7 +658,7 @@ object AccountTasteManager {
             }
             val jsonStr = extractYtInitialDataJson(html) ?: return@runCatching emptyList()
             val out = ArrayList<MusicTrack>()
-            collectPlaylistVideos(JSONObject(jsonStr), out, maxItems = 35)
+            collectPlaylistVideos(JSONObject(jsonStr), out, maxItems = 40)
             out
         }.getOrDefault(emptyList())
     }
@@ -495,8 +761,10 @@ object AccountTasteManager {
             put("input", state.accountIdOrUrl)
             put("webSignedIn", state.isWebSignedIn)
             put("syncedCount", state.syncedTrackCount)
+            put("syncedPlCount", state.syncedPlaylistCount)
             put("lastSync", state.lastSyncedAtMs)
             put("artists", JSONArray(state.learnedArtists))
+            put("plUrls", JSONArray(state.discoveredPlaylistUrls))
         }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -508,12 +776,21 @@ object AccountTasteManager {
         if (raw.isNullOrBlank()) return LinkedAccountState(source)
         return runCatching {
             val o = JSONObject(raw)
-            val arr = o.optJSONArray("artists")
+            val artistsArr = o.optJSONArray("artists")
             val artists = buildList {
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val a = arr.optString(i).trim()
+                if (artistsArr != null) {
+                    for (i in 0 until artistsArr.length()) {
+                        val a = artistsArr.optString(i).trim()
                         if (a.isNotBlank()) add(a)
+                    }
+                }
+            }
+            val plArr = o.optJSONArray("plUrls")
+            val plUrls = buildList {
+                if (plArr != null) {
+                    for (i in 0 until plArr.length()) {
+                        val u = plArr.optString(i).trim()
+                        if (u.isNotBlank()) add(u)
                     }
                 }
             }
@@ -522,8 +799,10 @@ object AccountTasteManager {
                 accountIdOrUrl = o.optString("input"),
                 isWebSignedIn = o.optBoolean("webSignedIn", false),
                 syncedTrackCount = o.optInt("syncedCount", 0),
+                syncedPlaylistCount = o.optInt("syncedPlCount", 0),
                 lastSyncedAtMs = o.optLong("lastSync", 0L),
-                learnedArtists = artists
+                learnedArtists = artists,
+                discoveredPlaylistUrls = plUrls
             )
         }.getOrDefault(LinkedAccountState(source))
     }

@@ -178,7 +178,7 @@ fun SearchScreen(
         PullToRefreshBox(
             isRefreshing = isSearching && results.isNotEmpty(),
             onRefresh = {
-                if (query.isNotBlank()) viewModel.performMultiSourceSearch(query)
+                if (query.isNotBlank()) viewModel.performMultiSourceSearch(query, forceFresh = true)
                 else viewModel.refreshHomeFeed(forceRefresh = true)
             },
             modifier = Modifier

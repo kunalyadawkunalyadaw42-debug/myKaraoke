@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +58,13 @@ import androidx.compose.ui.unit.sp
 import com.dotmelo.music.R
 import com.dotmelo.music.download.OfflineMediaItem
 import com.dotmelo.music.music.MusicUserPlaylist
+import com.mykaraoke.app.data.CrossPlatformLikeEntry
+import com.mykaraoke.app.data.LinkedSource
+import com.mykaraoke.app.data.PlatformLikeStatus
 import com.mykaraoke.app.data.repository.SavedRecording
 import com.mykaraoke.app.ui.KaraokeViewModel
 import com.mykaraoke.app.ui.LibrarySection
+import com.mykaraoke.app.ui.components.AccountWebLoginDialog
 import com.mykaraoke.app.ui.components.DotMeloTrackRow
 import com.mykaraoke.app.ui.components.MyKaraokeColors
 import com.mykaraoke.app.ui.components.formatDurationMs
@@ -87,12 +93,24 @@ fun LibraryScreen(
     val selectedPlaylistId by viewModel.selectedPlaylistId.collectAsState()
     val isScanning by viewModel.isScanningDevice.collectAsState()
     val isRefreshingLibrary by viewModel.isRefreshingLibrary.collectAsState()
+    val platformLikeEntries by viewModel.platformLikeEntries.collectAsState()
+    val linkedAccounts by viewModel.linkedAccounts.collectAsState()
     val likedIds = viewModel.playbackState.collectAsState().value.likedIds
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var showPlatformLikeDialog by remember { mutableStateOf(false) }
+    var webLikeTarget by remember { mutableStateOf<Pair<CrossPlatformLikeEntry, LinkedSource>?>(null) }
     var renamePlaylistTarget by remember { mutableStateOf<MusicUserPlaylist?>(null) }
     var renameRecordingTarget by remember { mutableStateOf<SavedRecording?>(null) }
     var deleteRecordingTarget by remember { mutableStateOf<SavedRecording?>(null) }
+
+    val syncedAccountPlaylists = remember(playlists) {
+        playlists.filter { it.name.contains("•") }
+    }
+    val connectedCount = linkedAccounts.values.count { it.isConnected }
+    val pendingPlatformLikes = platformLikeEntries.sumOf { e ->
+        e.statuses.values.count { it == PlatformLikeStatus.QUEUED }
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshingLibrary || isScanning,
@@ -136,6 +154,88 @@ fun LibraryScreen(
                     val totalOffline = offlineDownloads.size + localTracks.size + recordings.size
                     LibraryGridCard("Downloaded", "$totalOffline items", R.drawable.ic_download_done, listOf(Color(0xFF00F5D4), Color(0xFF003530)), { viewModel.selectLibrarySection(LibrarySection.DOWNLOADED) }, Modifier.weight(1f))
                     LibraryGridCard("My Playlists", "${playlists.size} playlists", R.drawable.ic_queue_music, listOf(Color(0xFFFF9E00), Color(0xFF4A1800)), { viewModel.selectLibrarySection(LibrarySection.PLAYLISTS) }, Modifier.weight(1f))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Linked Accounts & Cross-Platform Like Sync Card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MyKaraokeColors.CardDark,
+                border = BorderStroke(1.dp, MyKaraokeColors.NeonGreen.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showPlatformLikeDialog = true }
+                    ) {
+                        Text(
+                            text = "Account Sync & 6-Platform Likes",
+                            color = MyKaraokeColors.NeonGreen,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$connectedCount linked • ${syncedAccountPlaylists.size} synced playlists • $pendingPlatformLikes pending likes",
+                            color = MyKaraokeColors.ChipTextUnselected,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (platformLikeEntries.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showPlatformLikeDialog = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("Likes", color = MyKaraokeColors.NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        TextButton(
+                            onClick = viewModel::openLinkedAccounts,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("Link", color = MyKaraokeColors.NeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Show Synced Account Playlists directly on main Library page
+            if (syncedAccountPlaylists.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    syncedAccountPlaylists.forEach { pl ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MyKaraokeColors.BgDarkSecondary,
+                            border = BorderStroke(1.dp, MyKaraokeColors.NeonCyan.copy(alpha = 0.4f)),
+                            modifier = Modifier.clickable {
+                                viewModel.selectPlaylist(pl.id)
+                                viewModel.selectLibrarySection(LibrarySection.PLAYLISTS)
+                            }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                Text(pl.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("${pl.tracks.size} songs", color = MyKaraokeColors.NeonCyan, fontSize = 9.5.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -380,6 +480,137 @@ fun LibraryScreen(
                 ) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleteRecordingTarget = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPlatformLikeDialog) {
+        AlertDialog(
+            onDismissRequest = { showPlatformLikeDialog = false },
+            containerColor = MyKaraokeColors.CardDark,
+            title = {
+                Text(
+                    "6-Platform Like Sync",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 390.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "YouTube auto-likes in background when signed in. Tap any other platform pill below to open the song inside your logged-in session and finish liking in 1 tap.",
+                        color = MyKaraokeColors.ChipTextUnselected,
+                        fontSize = 10.5.sp
+                    )
+                    if (platformLikeEntries.isEmpty()) {
+                        Text(
+                            text = "Like any song with the heart icon to sync it across all 6 platforms.",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        platformLikeEntries.take(25).forEach { entry ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MyKaraokeColors.BgDarkSecondary,
+                                border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = entry.title,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = entry.artist,
+                                        color = MyKaraokeColors.ChipTextUnselected,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        LinkedSource.entries.forEach { src ->
+                                            val st = entry.statuses[src] ?: PlatformLikeStatus.NEEDS_LOGIN
+                                            val short = when (src) {
+                                                LinkedSource.YOUTUBE -> "YT"
+                                                LinkedSource.SPOTIFY -> "Spotify"
+                                                LinkedSource.JIOSAAVN -> "Saavn"
+                                                LinkedSource.APPLE_MUSIC -> "Apple"
+                                                LinkedSource.AUDIUS -> "Audius"
+                                                LinkedSource.AMAZON -> "Amazon"
+                                            }
+                                            val bg = when (st) {
+                                                PlatformLikeStatus.LIKED -> MyKaraokeColors.NeonGreen.copy(alpha = 0.22f)
+                                                PlatformLikeStatus.QUEUED -> MyKaraokeColors.NeonCyan.copy(alpha = 0.16f)
+                                                PlatformLikeStatus.NEEDS_LOGIN -> MyKaraokeColors.CardDark
+                                            }
+                                            val fg = when (st) {
+                                                PlatformLikeStatus.LIKED -> MyKaraokeColors.NeonGreen
+                                                PlatformLikeStatus.QUEUED -> MyKaraokeColors.NeonCyan
+                                                PlatformLikeStatus.NEEDS_LOGIN -> MyKaraokeColors.ChipTextUnselected
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = bg,
+                                                border = BorderStroke(1.dp, fg.copy(alpha = 0.5f)),
+                                                modifier = Modifier.clickable {
+                                                    showPlatformLikeDialog = false
+                                                    webLikeTarget = entry to src
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = if (st == PlatformLikeStatus.LIKED) "✓ $short" else short,
+                                                    color = fg,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlatformLikeDialog = false }) {
+                    Text("Close", color = MyKaraokeColors.NeonGreen)
+                }
+            }
+        )
+    }
+
+    webLikeTarget?.let { (entry, src) ->
+        AccountWebLoginDialog(
+            source = src,
+            initialUrl = entry.urlFor(src),
+            actionLabel = "Mark Liked",
+            onDismiss = { webLikeTarget = null },
+            onCheckAndFinish = { _, _, _ ->
+                viewModel.markPlatformLikeSynced(entry.trackId, src)
+                webLikeTarget = null
+            }
         )
     }
 }

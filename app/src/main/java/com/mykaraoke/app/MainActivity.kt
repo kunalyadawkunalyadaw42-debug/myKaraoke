@@ -222,16 +222,18 @@ private fun MyKaraokeApp(
                     .fillMaxWidth()
                     .background(MyKaraokeColors.BgDark)
             ) {
-                PersistentMiniPlayerBar(
-                    currentTrack = currentTrack,
-                    isPlaying = playback.isPlaying,
-                    isBuffering = playback.isBuffering,
-                    isLiked = currentTrack != null && playback.likedIds.contains(currentTrack.id),
-                    onOpenMix = { viewModel.selectTab(AppTab.MIX) },
-                    onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                )
+                if (isSearchOpen || currentTab != AppTab.MIX) {
+                    PersistentMiniPlayerBar(
+                        currentTrack = currentTrack,
+                        isPlaying = playback.isPlaying,
+                        isBuffering = playback.isBuffering,
+                        isLiked = currentTrack != null && playback.likedIds.contains(currentTrack.id),
+                        onOpenMix = { viewModel.selectTab(AppTab.MIX) },
+                        onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+                }
                 FloatingBottomNavBar(
                     currentTab = currentTab,
                     isSearchOpen = isSearchOpen,

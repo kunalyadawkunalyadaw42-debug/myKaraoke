@@ -44,6 +44,7 @@ import com.dotmelo.music.music.YouTubeNewPipeSource
 import com.mykaraoke.app.audio.AudioRoutingHelper
 import com.mykaraoke.app.audio.EarphoneStatus
 import com.mykaraoke.app.audio.KaraokeRecorderMixer
+import com.mykaraoke.app.audio.LiveMicPassthrough
 import com.mykaraoke.app.data.importer.YouTubeHelper
 import com.mykaraoke.app.data.lyrics.LrcParser
 import com.mykaraoke.app.data.lyrics.LyricLine
@@ -89,6 +90,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     private val appContext = application.applicationContext
     val recordingsRepository = RecordingsRepository(appContext)
     val recorderMixer = KaraokeRecorderMixer(appContext)
+    val liveMic = LiveMicPassthrough()
 
     // DotMelo shared player state
     val playbackState: StateFlow<MusicPlaybackState> = MusicPlayerController.state
@@ -236,6 +238,21 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
 
     private val _stereoWidth = MutableStateFlow(MusicThemeManager.getStereoWidth(appContext))
     val stereoWidth: StateFlow<Float> = _stereoWidth.asStateFlow()
+
+    private val _bassBoost = MutableStateFlow(MusicThemeManager.getBassBoost(appContext))
+    val bassBoost: StateFlow<Int> = _bassBoost.asStateFlow()
+
+    private val _loudnessBoost = MutableStateFlow(MusicThemeManager.getLoudnessBoost(appContext))
+    val loudnessBoost: StateFlow<Int> = _loudnessBoost.asStateFlow()
+
+    private val _eqPresetId = MutableStateFlow(MusicThemeManager.getEqPreset(appContext))
+    val eqPresetId: StateFlow<Int> = _eqPresetId.asStateFlow()
+
+    private val _endlessSmartQueue = MutableStateFlow(true)
+    val endlessSmartQueue: StateFlow<Boolean> = _endlessSmartQueue.asStateFlow()
+
+    private val _sleepTimerOption = MutableStateFlow("off")
+    val sleepTimerOption: StateFlow<String> = _sleepTimerOption.asStateFlow()
 
     private var loadedLyricsTrackId: String = ""
 
@@ -653,6 +670,101 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         MusicPlayerController.setStereoWidth(appContext, clamped)
     }
 
+    fun setBassBoost(value: Int) {
+        val clamped = value.coerceIn(0, 1000)
+        _bassBoost.value = clamped
+        MusicThemeManager.setBassBoost(appContext, clamped)
+        MusicAudioFx.applySaved(appContext)
+    }
+
+    fun setLoudnessBoost(value: Int) {
+        val clamped = value.coerceIn(0, 1000)
+        _loudnessBoost.value = clamped
+        MusicThemeManager.setLoudnessBoost(appContext, clamped)
+        MusicAudioFx.applySaved(appContext)
+    }
+
+    fun selectEqPreset(presetId: Int) {
+        val preset = MusicAudioFx.presets.firstOrNull { it.id == presetId } ?: MusicAudioFx.presets.first()
+        _eqPresetId.value = preset.id
+        MusicThemeManager.setEqPreset(appContext, preset.id)
+        _bassBoost.value = preset.defaultBass
+        MusicThemeManager.setBassBoost(appContext, preset.defaultBass)
+        MusicAudioFx.applySaved(appContext)
+    }
+
+    fun applyAudioVibe(speed: Float, pitch: Float) {
+        MusicPlayerController.setPlaybackSpeed(speed, pitch = pitch)
+    }
+
+    fun setEndlessSmartQueue(enabled: Boolean) {
+        _endlessSmartQueue.value = enabled
+        _statusBanner.value = if (enabled) "Endless Smart Queue ON" else "Endless Smart Queue OFF"
+    }
+
+    fun applySleepTimerOption(option: String) {
+        _sleepTimerOption.value = option
+        when (option) {
+            "15" -> {
+                MusicPlayerController.setSleepTimerMinutes(15)
+                _statusBanner.value = "Sleep timer set for 15 min"
+            }
+            "30" -> {
+                MusicPlayerController.setSleepTimerMinutes(30)
+                _statusBanner.value = "Sleep timer set for 30 min"
+            }
+            "60" -> {
+                MusicPlayerController.setSleepTimerMinutes(60)
+                _statusBanner.value = "Sleep timer set for 60 min"
+            }
+            "end" -> {
+                MusicPlayerController.setSleepAtEndOfCurrentSong(true)
+                _statusBanner.value = "Playback will pause after this song"
+            }
+            else -> {
+                MusicPlayerController.setSleepTimerMinutes(0)
+                _statusBanner.value = "Sleep timer turned off"
+            }
+        }
+    }
+
+    fun playTrackNext(track: MusicTrack) {
+        MusicPlayerController.playNext(appContext, track)
+        _statusBanner.value = "\"${track.title}\" will play next"
+    }
+
+    fun addTrackToQueue(track: MusicTrack) {
+        MusicPlayerController.addToQueue(appContext, track)
+        _statusBanner.value = "Added \"${track.title}\" to Play Queue"
+    }
+
+    fun shareTrack(context: Context, track: MusicTrack) {
+        val link = track.youtubeUrl.ifBlank { track.permaUrl }
+        val text = buildString {
+            append("${track.title} — ${track.artist}")
+            if (link.isNotBlank()) append("\n$link")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, track.title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Song"))
+    }
+
+    fun markNotInterested(track: MusicTrack) {
+        val st = playbackState.value
+        val idx = st.queue.indexOfFirst { it.id == track.id }
+        if (idx >= 0) {
+            if (st.currentTrack?.id == track.id && st.queue.size > 1) {
+                MusicPlayerController.skipNext()
+            }
+            MusicPlayerController.removeFromQueue(idx)
+        }
+        _homeTracks.value = _homeTracks.value.filterNot { it.id == track.id }
+        _statusBanner.value = "Hidden \"${track.title}\" from queue"
+    }
+
     fun setAudioQuality(quality: String) {
         _audioQuality.value = quality
         MusicPlayerController.setAudioQuality(appContext, quality)
@@ -670,8 +782,13 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setSleepTimer(minutes: Int) {
-        MusicPlayerController.setSleepTimerMinutes(minutes)
-        _statusBanner.value = if (minutes > 0) "Sleep timer set for ${minutes}m" else "Sleep timer turned off"
+        val opt = when (minutes) {
+            15 -> "15"
+            30 -> "30"
+            60 -> "60"
+            else -> "off"
+        }
+        applySleepTimerOption(opt)
     }
 
     // --- DotMelo Feature Launchers ---
@@ -855,12 +972,23 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         _autoScrollSpeed.value = speed.coerceIn(0.5f, 2.0f)
     }
 
-    // --- Mic & Recording ---
+    // --- Live Mic Pass-Through (Top bar MIC pill: direct mic input -> speaker output, NO recording) ---
     fun toggleRecordingOrMicFromTopBar(onNeedPermission: (() -> Unit) -> Unit) {
-        if (recorderMixer.isRecording.value) {
-            recorderMixer.stopRecording()
+        if (liveMic.isActive.value) {
+            liveMic.stop()
+            _statusBanner.value = "Live Mic OFF"
         } else {
-            onNeedPermission { startMixOrSoloRecording() }
+            onNeedPermission {
+                if (recorderMixer.isRecording.value) {
+                    recorderMixer.stopRecording()
+                }
+                liveMic.start { err ->
+                    viewModelScope.launch {
+                        _statusBanner.value = "Live Mic error: $err"
+                    }
+                }
+                _statusBanner.value = "Live Mic ON — direct speaker output"
+            }
         }
     }
 
@@ -1073,6 +1201,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     override fun onCleared() {
         super.onCleared()
         audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        liveMic.stop()
         recorderMixer.stopRecording()
         recordingsPlayer.release()
     }

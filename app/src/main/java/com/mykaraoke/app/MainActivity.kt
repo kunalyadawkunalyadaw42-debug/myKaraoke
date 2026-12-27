@@ -100,7 +100,7 @@ private fun MyKaraokeApp(
     val isImportSheetOpen by viewModel.isImportSheetOpen.collectAsState()
     val isImportingLink by viewModel.isImportingLink.collectAsState()
     val isConnected by viewModel.isConnected.collectAsState()
-    val isMicRecording by viewModel.recorderMixer.isRecording.collectAsState()
+    val isLiveMicOn by viewModel.liveMic.isActive.collectAsState()
     val recordingDurationMs by viewModel.recorderMixer.recordingDurationMs.collectAsState()
 
     val playback by viewModel.playbackState.collectAsState()
@@ -210,8 +210,8 @@ private fun MyKaraokeApp(
         topBar = {
             MyKaraokeTopBar(
                 isConnected = isConnected,
-                isMicOn = isMicRecording,
-                recordingDurationMs = recordingDurationMs,
+                isMicOn = isLiveMicOn,
+                recordingDurationMs = 0L,
                 onToggleMic = { viewModel.toggleRecordingOrMicFromTopBar(requestMicAndRun) },
                 onOpenSettings = viewModel::openSettings
             )

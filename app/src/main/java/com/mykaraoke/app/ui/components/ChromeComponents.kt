@@ -141,7 +141,11 @@ fun MyKaraokeTopBar(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isMicOn) "MIC ON ${formatDurationMs(recordingDurationMs)}" else "MIC OFF",
+                        text = when {
+                            isMicOn && recordingDurationMs > 0L -> "MIC ON ${formatDurationMs(recordingDurationMs)}"
+                            isMicOn -> "MIC ON"
+                            else -> "MIC OFF"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isMicOn) MyKaraokeColors.BgDark else Color.White
@@ -733,7 +737,7 @@ fun SettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Powered by DotMelo Engine + myKaraoke Studio",
+                    text = "Streaming, 8D Audio, Bass Boost & Live Mic Studio",
                     style = MaterialTheme.typography.bodySmall,
                     color = MyKaraokeColors.NeonCyan
                 )
@@ -783,19 +787,6 @@ fun SettingsDialog(
                     Text("SponsorBlock Auto-Skip", color = Color.White, fontSize = 12.sp)
                     Switch(checked = sponsorBlockEnabled, onCheckedChange = onToggleSponsorBlock)
                 }
-                Text(
-                    text = "Recordings saved in: Music/MyKaraoke/ (.m4a)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MyKaraokeColors.ChipTextUnselected
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onDismiss(); onOpenAudioFx() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
-                        Text("EQ / 8D FX", fontSize = 11.sp)
-                    }
-                    OutlinedButton(onClick = { onDismiss(); onOpenFullDotMeloPlayer() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
-                        Text("HD Player", fontSize = 11.sp)
-                    }
-                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onDismiss(); onPickLocalAudio() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
                         Text("Pick Audio", fontSize = 11.sp)
@@ -803,9 +794,6 @@ fun SettingsDialog(
                     OutlinedButton(onClick = { onDismiss(); onScanLocalAudio() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
                         Text("Scan Device", fontSize = 11.sp)
                     }
-                }
-                TextButton(onClick = { onDismiss(); onOpenClassicDotMeloUi() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open Classic DotMelo UI (optional)", color = MyKaraokeColors.NeonGreen, fontSize = 11.5.sp)
                 }
             }
         },

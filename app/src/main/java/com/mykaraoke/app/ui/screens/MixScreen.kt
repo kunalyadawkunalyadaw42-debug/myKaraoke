@@ -39,7 +39,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -86,6 +89,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.dotmelo.music.R
+import com.dotmelo.music.music.MusicAudioFx
 import com.dotmelo.music.music.MusicPlayerController
 import com.dotmelo.music.music.MusicRepeatMode
 import com.dotmelo.music.music.YouTubeChunkedDataSource
@@ -94,7 +98,6 @@ import com.dotmelo.music.utils.NetClient
 import com.mykaraoke.app.ui.AppTab
 import com.mykaraoke.app.ui.KaraokeViewModel
 import com.mykaraoke.app.ui.components.DotMeloTrackRow
-import com.mykaraoke.app.ui.components.EarphoneWarningBanner
 import com.mykaraoke.app.ui.components.MyKaraokeColors
 import com.mykaraoke.app.ui.components.PasteLyricsDialog
 import com.mykaraoke.app.ui.components.SyncedLyricsPanel
@@ -107,7 +110,7 @@ private enum class PlayerStageMode(val label: String) {
     ARTWORK("Art"),
     LYRICS("Lyrics"),
     VIDEO("Video"),
-    KARAOKE("Karaoke")
+    AUDIO_FX("8D & Bass")
 }
 
 @Composable
@@ -139,17 +142,14 @@ fun MixScreen(
     val fontSize by viewModel.lyricsFontSize.collectAsState()
     val autoScrollSpeed by viewModel.autoScrollSpeed.collectAsState()
 
-    val vocalCutEnabled by viewModel.vocalCutEnabled.collectAsState()
-    val pitchSemitones by viewModel.pitchSemitones.collectAsState()
-    val musicVolume by viewModel.musicVolume.collectAsState()
+    val bassBoost by viewModel.bassBoost.collectAsState()
+    val loudnessBoost by viewModel.loudnessBoost.collectAsState()
+    val eqPresetId by viewModel.eqPresetId.collectAsState()
     val stereoWidth by viewModel.stereoWidth.collectAsState()
-
-    val earphoneStatus by viewModel.earphoneStatus.collectAsState()
-    val isRecording by viewModel.recorderMixer.isRecording.collectAsState()
-    val recordingDurationMs by viewModel.recorderMixer.recordingDurationMs.collectAsState()
-    val micGain by viewModel.recorderMixer.micGain.collectAsState()
-    val echoAmount by viewModel.recorderMixer.echoAmount.collectAsState()
-    val liveMonitor by viewModel.recorderMixer.liveMonitorEnabled.collectAsState()
+    val endlessSmartQueue by viewModel.endlessSmartQueue.collectAsState()
+    val sleepTimerOption by viewModel.sleepTimerOption.collectAsState()
+    val liveMicActive by viewModel.liveMic.isActive.collectAsState()
+    val liveMicGain by viewModel.liveMic.micGain.collectAsState()
 
     var stageMode by remember { mutableStateOf(PlayerStageMode.ARTWORK) }
     var showVideoBackdrop by remember { mutableStateOf(false) }
@@ -233,7 +233,6 @@ fun MixScreen(
                 ) {
                     PlayerStageMode.entries.forEach { mode ->
                         val selected = stageMode == mode
-                        val label = if (mode == PlayerStageMode.KARAOKE && vocalCutEnabled) "Karaoke ●" else mode.label
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -244,7 +243,7 @@ fun MixScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = label,
+                                text = mode.label,
                                 color = if (selected) MyKaraokeColors.BgDark else MyKaraokeColors.ChipTextUnselected,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -293,7 +292,7 @@ fun MixScreen(
                                 videoBgEnabled = showVideoBackdrop,
                                 onToggleVideoBg = { showVideoBackdrop = !showVideoBackdrop },
                                 onOpenLyrics = { stageMode = PlayerStageMode.LYRICS },
-                                onOpenKaraoke = { stageMode = PlayerStageMode.KARAOKE }
+                                onOpenKaraoke = { stageMode = PlayerStageMode.AUDIO_FX }
                             )
                         }
 
@@ -354,34 +353,28 @@ fun MixScreen(
                             )
                         }
 
-                        PlayerStageMode.KARAOKE -> {
-                            KaraokeMixerStage(
-                                earphoneStatus = earphoneStatus,
-                                onRefreshEarphones = viewModel::refreshEarphoneStatus,
-                                vocalCutEnabled = vocalCutEnabled,
-                                onVocalCutChange = viewModel::setVocalCut,
-                                liveMonitor = liveMonitor,
-                                onLiveMonitorChange = viewModel.recorderMixer::setLiveMonitorEnabled,
-                                isRecording = isRecording,
-                                recordingDurationMs = recordingDurationMs,
-                                onRecordToggle = {
-                                    if (isRecording) viewModel.stopRecording()
-                                    else onRequestMicRecording { viewModel.startMixOrSoloRecording() }
-                                },
-                                pitchSemitones = pitchSemitones,
-                                onPitchChange = viewModel::setPitchSemitones,
-                                speed = speed,
-                                onSpeedChange = viewModel::setPlaybackSpeed,
-                                musicVolume = musicVolume,
-                                onMusicVolumeChange = viewModel::setMusicVolume,
-                                micGain = micGain,
-                                onMicGainChange = viewModel.recorderMixer::setMicGain,
-                                echoAmount = echoAmount,
-                                onEchoChange = viewModel.recorderMixer::setEchoAmount,
+                        PlayerStageMode.AUDIO_FX -> {
+                            AudioFxStage(
+                                bassBoost = bassBoost,
+                                onBassBoostChange = viewModel::setBassBoost,
+                                loudnessBoost = loudnessBoost,
+                                onLoudnessBoostChange = viewModel::setLoudnessBoost,
                                 stereoWidth = stereoWidth,
                                 onStereoWidthChange = viewModel::setStereoWidth,
-                                onOpenAudioFx = { viewModel.openAudioFxSheet(context) },
-                                onOpenLyrics = { stageMode = PlayerStageMode.LYRICS }
+                                speed = speed,
+                                onApplyVibe = viewModel::applyAudioVibe,
+                                eqPresetId = eqPresetId,
+                                onSelectEqPreset = viewModel::selectEqPreset,
+                                liveMicActive = liveMicActive,
+                                liveMicGain = liveMicGain,
+                                onToggleLiveMic = {
+                                    viewModel.toggleRecordingOrMicFromTopBar(onRequestMicRecording)
+                                },
+                                onLiveMicGainChange = viewModel.liveMic::setMicGain,
+                                endlessSmartQueue = endlessSmartQueue,
+                                onEndlessSmartQueueChange = viewModel::setEndlessSmartQueue,
+                                sleepTimerOption = sleepTimerOption,
+                                onSelectSleepTimer = viewModel::applySleepTimerOption
                             )
                         }
                     }
@@ -642,57 +635,197 @@ fun MixScreen(
     }
 
     if (showSleepTimerDialog) {
+        val options = listOf(
+            "off" to "Off",
+            "15" to "15 min",
+            "30" to "30 min",
+            "60" to "60 min",
+            "end" to "End of Current Song"
+        )
         AlertDialog(
             onDismissRequest = { showSleepTimerDialog = false },
             containerColor = MyKaraokeColors.CardDark,
-            title = { Text("Sleep Timer", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_timer),
+                        contentDescription = null,
+                        tint = MyKaraokeColors.NeonGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text("Sleep Timer", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
             text = {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf(0 to "Off", 15 to "15m", 30 to "30m", 60 to "60m").forEach { (mins, label) ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MyKaraokeColors.ChipUnselected,
-                            modifier = Modifier.clickable {
-                                viewModel.setSleepTimer(mins)
-                                showSleepTimerDialog = false
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    options.forEach { (key, label) ->
+                        val selected = sleepTimerOption == key
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) MyKaraokeColors.NeonGreen.copy(alpha = 0.12f) else Color.Transparent)
+                                .clickable {
+                                    viewModel.applySleepTimerOption(key)
+                                    showSleepTimerDialog = false
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    viewModel.applySleepTimerOption(key)
+                                    showSleepTimerDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = MyKaraokeColors.NeonGreen,
+                                    unselectedColor = MyKaraokeColors.ChipTextUnselected
+                                )
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = label,
+                                color = if (selected) MyKaraokeColors.NeonGreen else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSleepTimerDialog = false }) { Text("Close") }
+                TextButton(onClick = { showSleepTimerDialog = false }) {
+                    Text("Close", color = MyKaraokeColors.NeonGreen)
+                }
             }
         )
     }
 
     if (showQueueDialog) {
+        val sleepLabel = when (sleepTimerOption) {
+            "15" -> "15 min"
+            "30" -> "30 min"
+            "60" -> "60 min"
+            "end" -> "End of Song"
+            else -> "Off"
+        }
         AlertDialog(
             onDismissRequest = { showQueueDialog = false },
             containerColor = MyKaraokeColors.CardDark,
-            title = { Text("Playing Queue (${playback.queue.size})", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    "UP NEXT (${playback.queue.size})",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
             text = {
-                if (playback.queue.isEmpty()) {
-                    Text("Queue is empty.", color = MyKaraokeColors.ChipTextUnselected)
-                } else {
-                    LazyColumn(
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Sleep Timer quick bar
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MyKaraokeColors.BgDarkSecondary,
+                        border = BorderStroke(
+                            1.dp,
+                            if (sleepTimerOption != "off") MyKaraokeColors.NeonGreen.copy(alpha = 0.5f)
+                            else MyKaraokeColors.CardBorder
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 340.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .clickable {
+                                showQueueDialog = false
+                                showSleepTimerDialog = true
+                            }
                     ) {
-                        itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, tr ->
-                            DotMeloTrackRow(
-                                track = tr,
-                                isLiked = playback.likedIds.contains(tr.id),
-                                onClick = {
-                                    viewModel.playQueueAndOpenMix(playback.queue, idx, openMix = true)
-                                    showQueueDialog = false
-                                },
-                                onToggleFavorite = { viewModel.toggleFavorite(tr) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_timer),
+                                    contentDescription = null,
+                                    tint = if (sleepTimerOption != "off") MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text("Sleep Timer", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Text(
+                                text = sleepLabel,
+                                color = if (sleepTimerOption != "off") MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+
+                    // Endless Smart Queue toggle
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MyKaraokeColors.BgDarkSecondary,
+                        border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Endless Smart Queue", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("Keep similar songs lined up", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = endlessSmartQueue,
+                                onCheckedChange = viewModel::setEndlessSmartQueue,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MyKaraokeColors.BgDark,
+                                    checkedTrackColor = MyKaraokeColors.NeonGreen
+                                )
+                            )
+                        }
+                    }
+
+                    if (playback.queue.isEmpty()) {
+                        Text(
+                            "Queue is empty.",
+                            color = MyKaraokeColors.ChipTextUnselected,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, tr ->
+                                DotMeloTrackRow(
+                                    track = tr,
+                                    isLiked = playback.likedIds.contains(tr.id),
+                                    onClick = {
+                                        viewModel.playQueueAndOpenMix(playback.queue, idx, openMix = true)
+                                        showQueueDialog = false
+                                    },
+                                    onToggleFavorite = { viewModel.toggleFavorite(tr) }
+                                )
+                            }
                         }
                     }
                 }
@@ -704,23 +837,108 @@ fun MixScreen(
     }
 
     if (showMoreDialog) {
+        val tr = currentTrack
         AlertDialog(
             onDismissRequest = { showMoreDialog = false },
             containerColor = MyKaraokeColors.CardDark,
-            title = { Text("Player & Studio Options", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MoreOptionRow("Karaoke Studio (Vocal Cut / Mic / Echo)") { showMoreDialog = false; stageMode = PlayerStageMode.KARAOKE }
-                    MoreOptionRow("EQ / 8D Audio Lab") { showMoreDialog = false; viewModel.openAudioFxSheet(context) }
-                    MoreOptionRow("Video Reels (1080p HD)") { showMoreDialog = false; viewModel.openVideoReels(context) }
-                    currentTrack?.let { tr ->
-                        MoreOptionRow("Fullscreen HD Video (PiP)") { showMoreDialog = false; viewModel.openFullscreenVideo(context, tr) }
-                        MoreOptionRow("Song DNA (Story & Bio)") { showMoreDialog = false; viewModel.loadSongDna(tr) }
-                        MoreOptionRow("Add to Playlist") { showMoreDialog = false; viewModel.promptAddToPlaylist(tr) }
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MyKaraokeColors.BgDarkSecondary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (tr != null && tr.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = tr.imageUrl,
+                                contentDescription = tr.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_music_note),
+                                contentDescription = null,
+                                tint = MyKaraokeColors.NeonGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-                    MoreOptionRow("Sleep Timer") { showMoreDialog = false; showSleepTimerDialog = true }
-                    MoreOptionRow("Open Local Audio File") { showMoreDialog = false; onPickLocalTrack() }
-                    MoreOptionRow("Open DotMelo Full Player") { showMoreDialog = false; viewModel.openFullDotMeloPlayer(context) }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr?.title ?: "Track Options",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = tr?.artist ?: "No song playing",
+                            color = MyKaraokeColors.ChipTextUnselected,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            text = {
+                if (tr == null) {
+                    Text("Play a song to see options.", color = MyKaraokeColors.ChipTextUnselected)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MoreOptionRow(
+                            iconRes = R.drawable.ic_play_arrow_solid,
+                            label = "Play Next"
+                        ) {
+                            showMoreDialog = false
+                            viewModel.playTrackNext(tr)
+                        }
+                        MoreOptionRow(
+                            iconRes = R.drawable.ic_queue_music,
+                            label = "Add to Play Queue"
+                        ) {
+                            showMoreDialog = false
+                            viewModel.addTrackToQueue(tr)
+                        }
+                        MoreOptionRow(
+                            iconRes = if (isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline,
+                            label = if (isLiked) "Remove from Favorites" else "Add to Favorites",
+                            tint = if (isLiked) MyKaraokeColors.NeonGreen else Color.White
+                        ) {
+                            showMoreDialog = false
+                            viewModel.toggleFavorite(tr)
+                        }
+                        MoreOptionRow(
+                            iconRes = R.drawable.ic_download,
+                            label = "Download Song"
+                        ) {
+                            showMoreDialog = false
+                            viewModel.showDownloadPicker(context, tr)
+                        }
+                        MoreOptionRow(
+                            iconRes = R.drawable.ic_share,
+                            label = "Share"
+                        ) {
+                            showMoreDialog = false
+                            viewModel.shareTrack(context, tr)
+                        }
+                        MoreOptionRow(
+                            iconRes = R.drawable.ic_close,
+                            label = "Not Interested",
+                            tint = Color(0xFFFF7A7A)
+                        ) {
+                            showMoreDialog = false
+                            viewModel.markNotInterested(tr)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -895,7 +1113,7 @@ private fun ArtworkStage(
                 border = BorderStroke(1.dp, MyKaraokeColors.NeonGreen.copy(alpha = 0.5f)),
                 modifier = Modifier.clickable(onClick = onOpenKaraoke)
             ) {
-                Text("Sing / Mix", color = MyKaraokeColors.NeonGreen, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                Text("8D & Bass", color = MyKaraokeColors.NeonGreen, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             }
         }
     }
@@ -944,31 +1162,32 @@ private fun VideoStageOverlay(
 }
 
 @Composable
-private fun KaraokeMixerStage(
-    earphoneStatus: com.mykaraoke.app.audio.EarphoneStatus,
-    onRefreshEarphones: () -> Unit,
-    vocalCutEnabled: Boolean,
-    onVocalCutChange: (Boolean) -> Unit,
-    liveMonitor: Boolean,
-    onLiveMonitorChange: (Boolean) -> Unit,
-    isRecording: Boolean,
-    recordingDurationMs: Long,
-    onRecordToggle: () -> Unit,
-    pitchSemitones: Float,
-    onPitchChange: (Float) -> Unit,
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
-    musicVolume: Float,
-    onMusicVolumeChange: (Float) -> Unit,
-    micGain: Float,
-    onMicGainChange: (Float) -> Unit,
-    echoAmount: Float,
-    onEchoChange: (Float) -> Unit,
+private fun AudioFxStage(
+    bassBoost: Int,
+    onBassBoostChange: (Int) -> Unit,
+    loudnessBoost: Int,
+    onLoudnessBoostChange: (Int) -> Unit,
     stereoWidth: Float,
     onStereoWidthChange: (Float) -> Unit,
-    onOpenAudioFx: () -> Unit,
-    onOpenLyrics: () -> Unit
+    speed: Float,
+    onApplyVibe: (speed: Float, pitch: Float) -> Unit,
+    eqPresetId: Int,
+    onSelectEqPreset: (Int) -> Unit,
+    liveMicActive: Boolean,
+    liveMicGain: Float,
+    onToggleLiveMic: () -> Unit,
+    onLiveMicGainChange: (Float) -> Unit,
+    endlessSmartQueue: Boolean,
+    onEndlessSmartQueueChange: (Boolean) -> Unit,
+    sleepTimerOption: String,
+    onSelectSleepTimer: (String) -> Unit
 ) {
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = MyKaraokeColors.NeonGreen,
+        activeTrackColor = MyKaraokeColors.NeonGreen,
+        inactiveTrackColor = MyKaraokeColors.CardBorder
+    )
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(18.dp),
@@ -980,102 +1199,299 @@ private fun KaraokeMixerStage(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            EarphoneWarningBanner(earphoneStatus = earphoneStatus, onRefresh = onRefreshEarphones)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Audio Lab • 8D & Bass",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "Sub-Bass • Clarity • Spatial 8D • EQ",
+                        color = MyKaraokeColors.ChipTextUnselected,
+                        fontSize = 11.sp
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MyKaraokeColors.NeonGreen.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MyKaraokeColors.NeonGreen.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = "LIVE DSP",
+                        color = MyKaraokeColors.NeonGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
 
-            // Vocal Remover Toggle
+            // Sub-Bass Boost
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val pct = (bassBoost / 10f).roundToInt().coerceIn(0, 100)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Sub-Bass Boost: $pct%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (bassBoost > 0) {
+                        Text("Reset", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onBassBoostChange(0) })
+                    }
+                }
+                Slider(
+                    value = bassBoost.toFloat(),
+                    onValueChange = { onBassBoostChange(it.roundToInt()) },
+                    valueRange = 0f..1000f,
+                    colors = sliderColors
+                )
+            }
+
+            // Loudness & Vocal Clarity Boost
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val pct = (loudnessBoost / 10f).roundToInt().coerceIn(0, 100)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Loudness & Vocal Clarity Boost: $pct%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (loudnessBoost > 0) {
+                        Text("Reset", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onLoudnessBoostChange(0) })
+                    }
+                }
+                Slider(
+                    value = loudnessBoost.toFloat(),
+                    onValueChange = { onLoudnessBoostChange(it.roundToInt()) },
+                    valueRange = 0f..1000f,
+                    colors = sliderColors
+                )
+            }
+
+            // 8D Spatial Stereo Stage
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val pct = ((stereoWidth - 1.0f) * 100f).roundToInt().coerceIn(0, 100)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("8D Spatial Stereo Stage: $pct%", color = MyKaraokeColors.NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (stereoWidth > 1.02f) {
+                        Text("Flat", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp, modifier = Modifier.clickable { onStereoWidthChange(1.0f) })
+                    }
+                }
+                Slider(
+                    value = stereoWidth.coerceIn(1.0f, 2.0f),
+                    onValueChange = onStereoWidthChange,
+                    valueRange = 1.0f..2.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MyKaraokeColors.NeonCyan,
+                        activeTrackColor = MyKaraokeColors.NeonCyan,
+                        inactiveTrackColor = MyKaraokeColors.CardBorder
+                    )
+                )
+            }
+
+            // Audio Vibe & Speed Presets
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Audio Vibe & Speed Presets", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val vibes = listOf(
+                    Triple("Normal", 1.0f, 1.0f),
+                    Triple("Slowed", 0.86f, 0.90f),
+                    Triple("Nightcore", 1.18f, 1.12f),
+                    Triple("Crisp 1.05x", 1.05f, 1.02f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    vibes.forEach { (label, vibeSpeed, vibePitch) ->
+                        val selected = abs(speed - vibeSpeed) < 0.02f
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
+                            border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onApplyVibe(vibeSpeed, vibePitch) }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) MyKaraokeColors.BgDark else Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // EQ Presets (2 x 3 Grid)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("EQ Presets", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                MusicAudioFx.presets.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            val selected = eqPresetId == preset.id
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MyKaraokeColors.NeonGreen.copy(alpha = 0.16f) else MyKaraokeColors.BgDarkSecondary,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelectEqPreset(preset.id) }
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = preset.name,
+                                        color = if (selected) MyKaraokeColors.NeonGreen else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = preset.desc,
+                                        color = MyKaraokeColors.ChipTextUnselected,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Mic Gain (direct speaker/headphone pass-through, NO recording)
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (vocalCutEnabled) MyKaraokeColors.NeonCyan.copy(alpha = 0.14f) else MyKaraokeColors.BgDarkSecondary,
-                border = BorderStroke(1.dp, if (vocalCutEnabled) MyKaraokeColors.NeonCyan else MyKaraokeColors.CardBorder)
+                color = if (liveMicActive) MyKaraokeColors.NeonGreen.copy(alpha = 0.10f) else MyKaraokeColors.BgDarkSecondary,
+                border = BorderStroke(
+                    1.dp,
+                    if (liveMicActive) MyKaraokeColors.NeonGreen.copy(alpha = 0.5f) else MyKaraokeColors.CardBorder
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Live Mic Gain: ${String.format(Locale.US, "%.1fx", liveMicGain)}",
+                                color = if (liveMicActive) MyKaraokeColors.NeonGreen else Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Direct mic → speaker pass-through (no recording)",
+                                color = MyKaraokeColors.ChipTextUnselected,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (liveMicActive) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipUnselected,
+                            modifier = Modifier.clickable(onClick = onToggleLiveMic)
+                        ) {
+                            Text(
+                                text = if (liveMicActive) "MIC ON" else "MIC OFF",
+                                color = if (liveMicActive) MyKaraokeColors.BgDark else Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Slider(
+                        value = liveMicGain.coerceIn(0.2f, 3.0f),
+                        onValueChange = onLiveMicGainChange,
+                        valueRange = 0.2f..3.0f,
+                        colors = sliderColors
+                    )
+                }
+            }
+
+            // Endless Smart Queue
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MyKaraokeColors.BgDarkSecondary,
+                border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Vocal Remover (Vocal Cut)", color = if (vocalCutEnabled) MyKaraokeColors.NeonCyan else Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Stereo center-channel cancellation (L − R)", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
+                        Text("Endless Smart Queue", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Auto-keep songs queued in Up Next", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp)
                     }
                     Switch(
-                        checked = vocalCutEnabled,
-                        onCheckedChange = onVocalCutChange,
-                        colors = SwitchDefaults.colors(checkedThumbColor = MyKaraokeColors.BgDark, checkedTrackColor = MyKaraokeColors.NeonCyan)
+                        checked = endlessSmartQueue,
+                        onCheckedChange = onEndlessSmartQueueChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MyKaraokeColors.BgDark,
+                            checkedTrackColor = MyKaraokeColors.NeonGreen
+                        )
                     )
                 }
             }
 
-            // Record & Mix + Ear Monitor
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = liveMonitor, onCheckedChange = onLiveMonitorChange)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ear Monitor", color = Color.White, fontSize = 12.sp)
-                }
-                Button(
-                    onClick = onRecordToggle,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRecording) Color(0xFFFF4D4D) else MyKaraokeColors.NeonGreen,
-                        contentColor = if (isRecording) Color.White else MyKaraokeColors.BgDark
-                    )
+            // Quick Sleep Timer chips
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Sleep Timer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val timerOptions = listOf(
+                    "off" to "Off",
+                    "15" to "15m",
+                    "30" to "30m",
+                    "60" to "60m",
+                    "end" to "End of Song"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(painterResource(if (isRecording) R.drawable.ic_mic_off else R.drawable.ic_mic_on), null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isRecording) "Stop (${formatDurationMs(recordingDurationMs)})" else "Record & Mix (.m4a)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
-
-            // Pitch & Speed
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val st = pitchSemitones.roundToInt()
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Pitch: ${if (st > 0) "+$st" else "$st"} st", color = Color.White, fontSize = 11.5.sp)
-                        if (st != 0) Text("Reset", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onPitchChange(0f) })
+                    timerOptions.forEach { (key, label) ->
+                        val selected = sleepTimerOption == key
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
+                            border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
+                            modifier = Modifier
+                                .weight(if (key == "end") 1.55f else 1f)
+                                .clickable { onSelectSleepTimer(key) }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) MyKaraokeColors.BgDark else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                            )
+                        }
                     }
-                    Slider(value = pitchSemitones, onValueChange = { onPitchChange(it.roundToInt().toFloat()) }, valueRange = -6f..6f, steps = 11)
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Speed: ${String.format(Locale.US, "%.2fx", speed)}", color = Color.White, fontSize = 11.5.sp)
-                        if (abs(speed - 1.0f) > 0.01f) Text("1.0x", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onSpeedChange(1.0f) })
-                    }
-                    Slider(value = speed.coerceIn(0.75f, 1.25f), onValueChange = { onSpeedChange((it * 20f).roundToInt() / 20f) }, valueRange = 0.75f..1.25f)
-                }
-            }
-
-            // Music / Mic / Echo
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Music ${(musicVolume * 100).toInt()}%", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
-                    Slider(value = musicVolume, onValueChange = onMusicVolumeChange, valueRange = 0f..1f)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Mic ${String.format(Locale.US, "%.1fx", micGain)}", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
-                    Slider(value = micGain, onValueChange = onMicGainChange, valueRange = 0f..2.5f)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Echo ${(echoAmount * 100).toInt()}%", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
-                    Slider(value = echoAmount, onValueChange = onEchoChange, valueRange = 0f..1f)
-                }
-            }
-
-            // 8D Spatial Stereo Width
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("8D Spatial Width: ${String.format(Locale.US, "%.1fx", stereoWidth)}", color = MyKaraokeColors.NeonCyan, fontSize = 11.5.sp)
-                    if (stereoWidth > 1.05f) Text("Flat", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp, modifier = Modifier.clickable { onStereoWidthChange(1.0f) })
-                }
-                Slider(value = stereoWidth, onValueChange = onStereoWidthChange, valueRange = 1.0f..2.0f)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenLyrics, modifier = Modifier.weight(1f)) { Text("Open Synced Lyrics", fontSize = 11.5.sp) }
-                OutlinedButton(onClick = onOpenAudioFx, modifier = Modifier.weight(1f)) { Text("EQ / Bass Boost", fontSize = 11.5.sp) }
             }
         }
     }
@@ -1085,7 +1501,7 @@ private fun KaraokeMixerStage(
 private fun EmptyPlayerStage(onGoHome: () -> Unit, onPickFile: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(painterResource(R.drawable.ic_music_note), null, tint = MyKaraokeColors.NeonGreen, modifier = Modifier.size(58.dp))
-        Text("Karaoke Studio Ready", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("myKaraoke Ready", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text("Play any song from Home/Search or open a local file.", color = MyKaraokeColors.ChipTextUnselected, fontSize = 12.5.sp, textAlign = TextAlign.Center)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onGoHome) { Text("Explore Home") }
@@ -1098,7 +1514,12 @@ private fun EmptyPlayerStage(onGoHome: () -> Unit, onPickFile: () -> Unit) {
 }
 
 @Composable
-private fun MoreOptionRow(label: String, onClick: () -> Unit) {
+private fun MoreOptionRow(
+    iconRes: Int,
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MyKaraokeColors.BgDarkSecondary,
@@ -1106,7 +1527,26 @@ private fun MoreOptionRow(label: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }
 

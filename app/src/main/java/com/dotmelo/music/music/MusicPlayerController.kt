@@ -759,6 +759,7 @@ object MusicPlayerController {
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
+        sleepAtEndOfCurrentSong = false
         val endMs = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
         _state.value = _state.value.copy(sleepTimerEndMs = endMs)
     }
@@ -781,6 +782,23 @@ object MusicPlayerController {
         val insertAt = (curIdx + 1).coerceIn(0, q.size)
         q.add(insertAt, track)
         _state.value = cur.copy(queue = q, currentIndex = curIdx)
+    }
+
+    fun playNext(context: Context, track: MusicTrack) {
+        init(context)
+        enqueueNext(context, track)
+    }
+
+    @Volatile
+    private var sleepAtEndOfCurrentSong: Boolean = false
+
+    fun isSleepAtEndOfCurrentSong(): Boolean = sleepAtEndOfCurrentSong
+
+    fun setSleepAtEndOfCurrentSong(enabled: Boolean) {
+        sleepAtEndOfCurrentSong = enabled
+        if (enabled) {
+            _state.value = _state.value.copy(sleepTimerEndMs = 0L)
+        }
     }
 
     fun addToQueue(context: Context, track: MusicTrack) {
@@ -1066,6 +1084,13 @@ object MusicPlayerController {
     }
 
     private fun handleTrackEnded(context: Context) {
+        if (sleepAtEndOfCurrentSong) {
+            sleepAtEndOfCurrentSong = false
+            player?.pause()
+            _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+            notifyServiceUpdate(context)
+            return
+        }
         val st = _state.value
         val q = st.queue
         if (q.isEmpty()) return

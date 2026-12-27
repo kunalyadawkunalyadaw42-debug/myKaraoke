@@ -29,6 +29,9 @@
 -keep class com.dotmelo.music.music.ArtistProfileActivity {
     public <init>();
 }
+-keep class com.mykaraoke.app.MainActivity {
+    public <init>();
+}
 -keep class com.mykaraoke.app.ui.KaraokeStudioActivity {
     public <init>();
 }

@@ -26,11 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +56,7 @@ import com.mykaraoke.app.ui.KaraokeViewModel
 import com.mykaraoke.app.ui.components.DotMeloTrackRow
 import com.mykaraoke.app.ui.components.MyKaraokeColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: KaraokeViewModel,
@@ -65,6 +68,7 @@ fun HomeScreen(
     val homeTracks by viewModel.homeTracks.collectAsState()
     val homeCollections by viewModel.homeCollections.collectAsState()
     val homeArtists by viewModel.homeArtists.collectAsState()
+    val tasteArtists by viewModel.tasteArtists.collectAsState()
     val isLoadingHome by viewModel.isLoadingHome.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
     val likedIds = playbackState.likedIds
@@ -103,26 +107,33 @@ fun HomeScreen(
             }
         }
 
-        if (isLoadingHome && homeTracks.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MyKaraokeColors.NeonGreen)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Loading JioSaavn, Spotify, Apple, YouTube & Audius...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MyKaraokeColors.ChipTextUnselected
-                    )
+        PullToRefreshBox(
+            isRefreshing = isLoadingHome && homeTracks.isNotEmpty(),
+            onRefresh = { viewModel.refreshHomeFeed(forceRefresh = true) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            if (isLoadingHome && homeTracks.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = MyKaraokeColors.NeonGreen)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Loading JioSaavn, Spotify, Apple, YouTube & Audius...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MyKaraokeColors.ChipTextUnselected
+                        )
+                    }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp)
-            ) {
-                // Import Link Hero Card
-                item {
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp)
+                ) {
+                    // Import Link Hero Card
+                    item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = Color.Transparent,
@@ -315,7 +326,7 @@ fun HomeScreen(
                         Column {
                             Text(
                                 text = when (homeFilter) {
-                                    HomeFeedFilter.ALL -> "Discover • Multi-Source Hits"
+                                    HomeFeedFilter.ALL -> if (tasteArtists.isNotEmpty()) "For You • Multi-Source Hits" else "Discover • Multi-Source Hits"
                                     HomeFeedFilter.MOOD -> "Mood & Acoustic Vibes"
                                     HomeFeedFilter.KARAOKE -> "Karaoke & Instrumentals"
                                     HomeFeedFilter.VIDEOS -> "HD Music Videos & Reels"
@@ -325,13 +336,19 @@ fun HomeScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "JioSaavn 320k • Spotify • Apple • YouTube • Audius",
+                                text = if (homeFilter == HomeFeedFilter.ALL && tasteArtists.isNotEmpty()) {
+                                    "Tuned to: ${tasteArtists.take(3).joinToString(", ")}"
+                                } else {
+                                    "JioSaavn 320k • Spotify • Apple • YouTube • Audius"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MyKaraokeColors.ChipTextUnselected
+                                color = if (homeFilter == HomeFeedFilter.ALL && tasteArtists.isNotEmpty()) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(
-                            onClick = { viewModel.refreshHomeFeed() },
+                            onClick = { viewModel.refreshHomeFeed(forceRefresh = true) },
                             enabled = !isLoadingHome
                         ) {
                             if (isLoadingHome) {
@@ -361,7 +378,7 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No tracks loaded yet. Tap Refresh or pick local audio in Library.",
+                                text = "Pull down to refresh or pick local audio in Library.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MyKaraokeColors.ChipTextUnselected
                             )
@@ -385,6 +402,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

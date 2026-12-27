@@ -146,6 +146,7 @@ fun MixScreen(
     val loudnessBoost by viewModel.loudnessBoost.collectAsState()
     val eqPresetId by viewModel.eqPresetId.collectAsState()
     val stereoWidth by viewModel.stereoWidth.collectAsState()
+    val musicVolume by viewModel.musicVolume.collectAsState()
     val endlessSmartQueue by viewModel.endlessSmartQueue.collectAsState()
     val sleepTimerOption by viewModel.sleepTimerOption.collectAsState()
     val liveMicActive by viewModel.liveMic.isActive.collectAsState()
@@ -361,6 +362,8 @@ fun MixScreen(
                                 onLoudnessBoostChange = viewModel::setLoudnessBoost,
                                 stereoWidth = stereoWidth,
                                 onStereoWidthChange = viewModel::setStereoWidth,
+                                musicVolume = musicVolume,
+                                onMusicVolumeChange = viewModel::setMusicVolume,
                                 speed = speed,
                                 onApplyVibe = viewModel::applyAudioVibe,
                                 eqPresetId = eqPresetId,
@@ -1162,6 +1165,115 @@ private fun VideoStageOverlay(
 }
 
 @Composable
+private fun CompactNeonSliderRow(
+    label: String,
+    valueText: String,
+    fraction: Float,
+    accentColor: Color,
+    onFractionChange: (Float) -> Unit,
+    onLabelClick: (() -> Unit)? = null,
+    trailingBadge: (@Composable () -> Unit)? = null
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    val density = LocalDensity.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onLabelClick != null) Modifier.clickable(onClick = onLabelClick) else Modifier
+                )
+                trailingBadge?.invoke()
+            }
+            Text(
+                text = valueText,
+                color = accentColor,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = if (onLabelClick != null) Modifier.clickable(onClick = onLabelClick) else Modifier
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onFractionChange(frac)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onFractionChange(frac)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onFractionChange(frac)
+                        }
+                    )
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val widthPx = with(density) { maxWidth.toPx() }
+            val thumbSizeDp = 13.dp
+            val thumbPx = with(density) { thumbSizeDp.toPx() }
+
+            // Thin inactive track
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFF4B4F56))
+            )
+            // Active neon track
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accentColor)
+            )
+            // Circular glowing neon thumb
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = ((widthPx - thumbPx) * clamped).roundToInt().coerceAtLeast(0),
+                            y = 0
+                        )
+                    }
+                    .size(thumbSizeDp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+        }
+    }
+}
+
+@Composable
 private fun AudioFxStage(
     bassBoost: Int,
     onBassBoostChange: (Int) -> Unit,
@@ -1169,6 +1281,8 @@ private fun AudioFxStage(
     onLoudnessBoostChange: (Int) -> Unit,
     stereoWidth: Float,
     onStereoWidthChange: (Float) -> Unit,
+    musicVolume: Float,
+    onMusicVolumeChange: (Float) -> Unit,
     speed: Float,
     onApplyVibe: (speed: Float, pitch: Float) -> Unit,
     eqPresetId: Int,
@@ -1182,12 +1296,6 @@ private fun AudioFxStage(
     sleepTimerOption: String,
     onSelectSleepTimer: (String) -> Unit
 ) {
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = MyKaraokeColors.NeonGreen,
-        activeTrackColor = MyKaraokeColors.NeonGreen,
-        inactiveTrackColor = MyKaraokeColors.CardBorder
-    )
-
     Surface(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(18.dp),
@@ -1198,147 +1306,122 @@ private fun AudioFxStage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header
+            // Compact sleek sliders matching user's screenshot style
+            val bassPct = (bassBoost / 10f).roundToInt().coerceIn(0, 100)
+            CompactNeonSliderRow(
+                label = "Sub-Bass Boost",
+                valueText = "$bassPct%",
+                fraction = bassBoost / 1000f,
+                accentColor = MyKaraokeColors.NeonGreen,
+                onFractionChange = { onBassBoostChange((it * 1000f).roundToInt()) },
+                onLabelClick = { onBassBoostChange(0) }
+            )
+
+            val loudPct = (loudnessBoost / 10f).roundToInt().coerceIn(0, 100)
+            CompactNeonSliderRow(
+                label = "Loudness & Vocal Clarity",
+                valueText = "$loudPct%",
+                fraction = loudnessBoost / 1000f,
+                accentColor = MyKaraokeColors.NeonCyan,
+                onFractionChange = { onLoudnessBoostChange((it * 1000f).roundToInt()) },
+                onLabelClick = { onLoudnessBoostChange(0) }
+            )
+
+            val spatialPct = ((stereoWidth - 1.0f) * 100f).roundToInt().coerceIn(0, 100)
+            CompactNeonSliderRow(
+                label = "8D Spatial Stereo",
+                valueText = "$spatialPct%",
+                fraction = (stereoWidth - 1.0f).coerceIn(0f, 1f),
+                accentColor = MyKaraokeColors.NeonGreen,
+                onFractionChange = { onStereoWidthChange(1.0f + it) },
+                onLabelClick = { onStereoWidthChange(1.0f) }
+            )
+
+            val songVolPct = (musicVolume * 100f).roundToInt().coerceIn(0, 100)
+            CompactNeonSliderRow(
+                label = "Song Volume",
+                valueText = "$songVolPct%",
+                fraction = musicVolume,
+                accentColor = MyKaraokeColors.NeonCyan,
+                onFractionChange = { onMusicVolumeChange(it) },
+                onLabelClick = { onMusicVolumeChange(1.0f) }
+            )
+
+            val micPct = ((liveMicGain / 3.0f) * 100f).roundToInt().coerceIn(0, 100)
+            CompactNeonSliderRow(
+                label = "Live Mic Gain",
+                valueText = "$micPct%",
+                fraction = ((liveMicGain - 0.2f) / 2.8f).coerceIn(0f, 1f),
+                accentColor = MyKaraokeColors.NeonGreen,
+                onFractionChange = { onLiveMicGainChange(0.2f + it * 2.8f) },
+                trailingBadge = {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (liveMicActive) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipUnselected,
+                        modifier = Modifier.clickable(onClick = onToggleLiveMic)
+                    ) {
+                        Text(
+                            text = if (liveMicActive) "ON" else "OFF",
+                            color = if (liveMicActive) MyKaraokeColors.BgDark else Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            )
+
+            // Compact Audio Vibe & Speed Presets
+            val vibes = listOf(
+                Triple("Normal", 1.0f, 1.0f),
+                Triple("Slowed", 0.86f, 0.90f),
+                Triple("Nightcore", 1.18f, 1.12f),
+                Triple("Crisp 1.05x", 1.05f, 1.02f)
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column {
-                    Text(
-                        text = "Audio Lab • 8D & Bass",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "Sub-Bass • Clarity • Spatial 8D • EQ",
-                        color = MyKaraokeColors.ChipTextUnselected,
-                        fontSize = 11.sp
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MyKaraokeColors.NeonGreen.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, MyKaraokeColors.NeonGreen.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = "LIVE DSP",
-                        color = MyKaraokeColors.NeonGreen,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Sub-Bass Boost
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val pct = (bassBoost / 10f).roundToInt().coerceIn(0, 100)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Sub-Bass Boost: $pct%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (bassBoost > 0) {
-                        Text("Reset", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onBassBoostChange(0) })
-                    }
-                }
-                Slider(
-                    value = bassBoost.toFloat(),
-                    onValueChange = { onBassBoostChange(it.roundToInt()) },
-                    valueRange = 0f..1000f,
-                    colors = sliderColors
-                )
-            }
-
-            // Loudness & Vocal Clarity Boost
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val pct = (loudnessBoost / 10f).roundToInt().coerceIn(0, 100)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Loudness & Vocal Clarity Boost: $pct%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (loudnessBoost > 0) {
-                        Text("Reset", color = MyKaraokeColors.NeonCyan, fontSize = 10.5.sp, modifier = Modifier.clickable { onLoudnessBoostChange(0) })
-                    }
-                }
-                Slider(
-                    value = loudnessBoost.toFloat(),
-                    onValueChange = { onLoudnessBoostChange(it.roundToInt()) },
-                    valueRange = 0f..1000f,
-                    colors = sliderColors
-                )
-            }
-
-            // 8D Spatial Stereo Stage
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val pct = ((stereoWidth - 1.0f) * 100f).roundToInt().coerceIn(0, 100)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("8D Spatial Stereo Stage: $pct%", color = MyKaraokeColors.NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (stereoWidth > 1.02f) {
-                        Text("Flat", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp, modifier = Modifier.clickable { onStereoWidthChange(1.0f) })
-                    }
-                }
-                Slider(
-                    value = stereoWidth.coerceIn(1.0f, 2.0f),
-                    onValueChange = onStereoWidthChange,
-                    valueRange = 1.0f..2.0f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MyKaraokeColors.NeonCyan,
-                        activeTrackColor = MyKaraokeColors.NeonCyan,
-                        inactiveTrackColor = MyKaraokeColors.CardBorder
-                    )
-                )
-            }
-
-            // Audio Vibe & Speed Presets
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Audio Vibe & Speed Presets", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                val vibes = listOf(
-                    Triple("Normal", 1.0f, 1.0f),
-                    Triple("Slowed", 0.86f, 0.90f),
-                    Triple("Nightcore", 1.18f, 1.12f),
-                    Triple("Crisp 1.05x", 1.05f, 1.02f)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    vibes.forEach { (label, vibeSpeed, vibePitch) ->
-                        val selected = abs(speed - vibeSpeed) < 0.02f
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
-                            border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onApplyVibe(vibeSpeed, vibePitch) }
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) MyKaraokeColors.BgDark else Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                            )
-                        }
+                vibes.forEach { (label, vibeSpeed, vibePitch) ->
+                    val selected = abs(speed - vibeSpeed) < 0.02f
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
+                        border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onApplyVibe(vibeSpeed, vibePitch) }
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) MyKaraokeColors.BgDark else Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
 
-            // EQ Presets (2 x 3 Grid)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("EQ Presets", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                MusicAudioFx.presets.chunked(2).forEach { pair ->
+            // Compact EQ Presets (3 x 2 Grid so all 6 fit super neatly!)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("EQ Presets", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                MusicAudioFx.presets.chunked(3).forEach { rowPresets ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        pair.forEach { preset ->
+                        rowPresets.forEach { preset ->
                             val selected = eqPresetId == preset.id
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = if (selected) MyKaraokeColors.NeonGreen.copy(alpha = 0.16f) else MyKaraokeColors.BgDarkSecondary,
                                 border = BorderStroke(
                                     1.dp,
@@ -1348,148 +1431,75 @@ private fun AudioFxStage(
                                     .weight(1f)
                                     .clickable { onSelectEqPreset(preset.id) }
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        text = preset.name,
-                                        color = if (selected) MyKaraokeColors.NeonGreen else Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = preset.desc,
-                                        color = MyKaraokeColors.ChipTextUnselected,
-                                        fontSize = 9.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = preset.name,
+                                    color = if (selected) MyKaraokeColors.NeonGreen else Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Live Mic Gain (direct speaker/headphone pass-through, NO recording)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (liveMicActive) MyKaraokeColors.NeonGreen.copy(alpha = 0.10f) else MyKaraokeColors.BgDarkSecondary,
-                border = BorderStroke(
-                    1.dp,
-                    if (liveMicActive) MyKaraokeColors.NeonGreen.copy(alpha = 0.5f) else MyKaraokeColors.CardBorder
-                )
+            // Compact Endless Smart Queue + Sleep Timer row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Text(
+                    text = "Endless Smart Queue",
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Switch(
+                    checked = endlessSmartQueue,
+                    onCheckedChange = onEndlessSmartQueueChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MyKaraokeColors.BgDark,
+                        checkedTrackColor = MyKaraokeColors.NeonGreen
+                    )
+                )
+            }
+
+            // Compact Sleep Timer chips
+            val timerOptions = listOf(
+                "off" to "Off",
+                "15" to "15m",
+                "30" to "30m",
+                "60" to "60m",
+                "end" to "End of Song"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                timerOptions.forEach { (key, label) ->
+                    val selected = sleepTimerOption == key
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
+                        border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
+                        modifier = Modifier
+                            .weight(if (key == "end") 1.5f else 1f)
+                            .clickable { onSelectSleepTimer(key) }
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Live Mic Gain: ${String.format(Locale.US, "%.1fx", liveMicGain)}",
-                                color = if (liveMicActive) MyKaraokeColors.NeonGreen else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Direct mic → speaker pass-through (no recording)",
-                                color = MyKaraokeColors.ChipTextUnselected,
-                                fontSize = 10.sp
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (liveMicActive) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipUnselected,
-                            modifier = Modifier.clickable(onClick = onToggleLiveMic)
-                        ) {
-                            Text(
-                                text = if (liveMicActive) "MIC ON" else "MIC OFF",
-                                color = if (liveMicActive) MyKaraokeColors.BgDark else Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                    Slider(
-                        value = liveMicGain.coerceIn(0.2f, 3.0f),
-                        onValueChange = onLiveMicGainChange,
-                        valueRange = 0.2f..3.0f,
-                        colors = sliderColors
-                    )
-                }
-            }
-
-            // Endless Smart Queue
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MyKaraokeColors.BgDarkSecondary,
-                border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Endless Smart Queue", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Auto-keep songs queued in Up Next", color = MyKaraokeColors.ChipTextUnselected, fontSize = 10.5.sp)
-                    }
-                    Switch(
-                        checked = endlessSmartQueue,
-                        onCheckedChange = onEndlessSmartQueueChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MyKaraokeColors.BgDark,
-                            checkedTrackColor = MyKaraokeColors.NeonGreen
+                        Text(
+                            text = label,
+                            color = if (selected) MyKaraokeColors.BgDark else Color.White,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp)
                         )
-                    )
-                }
-            }
-
-            // Quick Sleep Timer chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Sleep Timer", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                val timerOptions = listOf(
-                    "off" to "Off",
-                    "15" to "15m",
-                    "30" to "30m",
-                    "60" to "60m",
-                    "end" to "End of Song"
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    timerOptions.forEach { (key, label) ->
-                        val selected = sleepTimerOption == key
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.BgDarkSecondary,
-                            border = BorderStroke(1.dp, if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder),
-                            modifier = Modifier
-                                .weight(if (key == "end") 1.55f else 1f)
-                                .clickable { onSelectSleepTimer(key) }
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) MyKaraokeColors.BgDark else Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                            )
-                        }
                     }
                 }
             }

@@ -20,9 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,6 +65,7 @@ import com.mykaraoke.app.ui.components.formatDurationMs
 import com.mykaraoke.app.ui.components.formatEpochSeconds
 import com.mykaraoke.app.ui.components.formatFileSize
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     viewModel: KaraokeViewModel,
@@ -81,6 +86,7 @@ fun LibraryScreen(
     val selectedSection by viewModel.selectedLibrarySection.collectAsState()
     val selectedPlaylistId by viewModel.selectedPlaylistId.collectAsState()
     val isScanning by viewModel.isScanningDevice.collectAsState()
+    val isRefreshingLibrary by viewModel.isRefreshingLibrary.collectAsState()
     val likedIds = viewModel.playbackState.collectAsState().value.likedIds
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -88,13 +94,19 @@ fun LibraryScreen(
     var renameRecordingTarget by remember { mutableStateOf<SavedRecording?>(null) }
     var deleteRecordingTarget by remember { mutableStateOf<SavedRecording?>(null) }
 
-    Column(
+    PullToRefreshBox(
+        isRefreshing = isRefreshingLibrary || isScanning,
+        onRefresh = { viewModel.refreshAllLibraryData() },
         modifier = modifier
             .fillMaxSize()
             .background(MyKaraokeColors.BgDark)
-            .padding(horizontal = 16.dp)
     ) {
-        if (selectedSection == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            if (selectedSection == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -164,7 +176,12 @@ fun LibraryScreen(
             Spacer(Modifier.height(6.dp))
 
             if (recordings.isEmpty() && offlineDownloads.isEmpty() && localTracks.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         text = "Record in Mix Studio, download songs, or tap \"Pick Audio\" / \"Scan\".",
                         style = MaterialTheme.typography.bodySmall,
@@ -329,6 +346,7 @@ fun LibraryScreen(
                 null -> {}
             }
         }
+        }
     }
 
     if (showCreatePlaylistDialog) {
@@ -445,7 +463,12 @@ private fun RecordingRowCard(recording: SavedRecording, isCurrent: Boolean, isPl
 
 @Composable
 private fun EmptySectionPlaceholder(text: String) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center
+    ) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MyKaraokeColors.ChipTextUnselected)
     }
 }

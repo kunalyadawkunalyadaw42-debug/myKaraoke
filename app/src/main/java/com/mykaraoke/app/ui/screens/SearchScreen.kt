@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,7 @@ import com.mykaraoke.app.ui.KaraokeViewModel
 import com.mykaraoke.app.ui.components.DotMeloTrackRow
 import com.mykaraoke.app.ui.components.MyKaraokeColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     viewModel: KaraokeViewModel,
@@ -171,70 +175,91 @@ fun SearchScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        if (isSearching && results.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MyKaraokeColors.NeonGreen)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Searching ${filter.label}...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MyKaraokeColors.ChipTextUnselected
-                    )
-                }
-            }
-        } else if (results.isEmpty()) {
-            if (history.isNotEmpty() && query.isBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Recent Searches", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    TextButton(onClick = viewModel::clearSearchHistory) {
-                        Text("Clear", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
+        PullToRefreshBox(
+            isRefreshing = isSearching && results.isNotEmpty(),
+            onRefresh = {
+                if (query.isNotBlank()) viewModel.performMultiSourceSearch(query)
+                else viewModel.refreshHomeFeed(forceRefresh = true)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            if (isSearching && results.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = MyKaraokeColors.NeonGreen)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Searching ${filter.label}...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MyKaraokeColors.ChipTextUnselected
+                        )
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    history.take(10).forEach { term ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MyKaraokeColors.CardDark,
-                            modifier = Modifier.clickable {
-                                viewModel.setSearchQuery(term)
-                                viewModel.performMultiSourceSearch(term)
-                            }
+            } else if (results.isEmpty()) {
+                if (history.isNotEmpty() && query.isBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = term,
-                                color = MyKaraokeColors.NeonCyan,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
+                            Text("Recent Searches", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            TextButton(onClick = viewModel::clearSearchHistory) {
+                                Text("Clear", color = MyKaraokeColors.ChipTextUnselected, fontSize = 11.sp)
+                            }
                         }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            history.take(10).forEach { term ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MyKaraokeColors.CardDark,
+                                    modifier = Modifier.clickable {
+                                        viewModel.setSearchQuery(term)
+                                        viewModel.performMultiSourceSearch(term)
+                                    }
+                                ) {
+                                    Text(
+                                        text = term,
+                                        color = MyKaraokeColors.NeonCyan,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (query.isBlank()) "Type any song, artist, or \"karaoke\" and tap Go."
+                            else "No results found. Try another source tab.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MyKaraokeColors.ChipTextUnselected
+                        )
                     }
                 }
             } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (query.isBlank()) "Type any song, artist, or \"karaoke\" and tap Go."
-                        else "No results found. Try another source tab.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MyKaraokeColors.ChipTextUnselected
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 12.dp)
-            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
                 if (artists.isNotEmpty()) {
                     item {
                         Text("Artists", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -286,6 +311,7 @@ fun SearchScreen(
                     )
                 }
             }
+        }
         }
     }
 }

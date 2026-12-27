@@ -717,6 +717,8 @@ fun SettingsDialog(
     audioQuality: String,
     crossfadeSec: Int,
     sponsorBlockEnabled: Boolean,
+    linkedAccountsCount: Int = 0,
+    onOpenLinkedAccounts: () -> Unit = {},
     onSelectQuality: (String) -> Unit,
     onSelectCrossfade: (Int) -> Unit,
     onToggleSponsorBlock: (Boolean) -> Unit,
@@ -741,6 +743,49 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MyKaraokeColors.NeonCyan
                 )
+
+                // Linked Music Accounts & Taste Sync entry
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MyKaraokeColors.NeonGreen.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, MyKaraokeColors.NeonGreen.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenLinkedAccounts() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Linked Accounts & Taste Sync",
+                                color = MyKaraokeColors.NeonGreen,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (linkedAccountsCount > 0) {
+                                    "$linkedAccountsCount / 6 sources linked • Tap to manage"
+                                } else {
+                                    "Link YouTube, Spotify, JioSaavn & more"
+                                },
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 10.5.sp
+                            )
+                        }
+                        Text(
+                            text = "Open →",
+                            color = MyKaraokeColors.NeonGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 Text("Streaming Quality", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("auto" to "Auto", "320" to "320k", "160" to "160k", "96" to "96k").forEach { (key, label) ->

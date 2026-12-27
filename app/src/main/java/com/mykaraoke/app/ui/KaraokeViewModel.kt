@@ -45,6 +45,9 @@ import com.mykaraoke.app.audio.AudioRoutingHelper
 import com.mykaraoke.app.audio.EarphoneStatus
 import com.mykaraoke.app.audio.KaraokeRecorderMixer
 import com.mykaraoke.app.audio.LiveMicPassthrough
+import com.mykaraoke.app.data.AccountTasteManager
+import com.mykaraoke.app.data.LinkedAccountState
+import com.mykaraoke.app.data.LinkedSource
 import com.mykaraoke.app.data.importer.YouTubeHelper
 import com.mykaraoke.app.data.lyrics.LrcParser
 import com.mykaraoke.app.data.lyrics.LyricLine
@@ -53,6 +56,7 @@ import com.mykaraoke.app.data.repository.RecordingsRepository
 import com.mykaraoke.app.data.repository.SavedRecording
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +111,21 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
 
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
+
+    private val _isLinkedAccountsOpen = MutableStateFlow(false)
+    val isLinkedAccountsOpen: StateFlow<Boolean> = _isLinkedAccountsOpen.asStateFlow()
+
+    val linkedAccounts: StateFlow<Map<LinkedSource, LinkedAccountState>> = AccountTasteManager.accounts
+    val syncToFavorites: StateFlow<Boolean> = AccountTasteManager.syncToFavorites
+
+    private val _syncingSources = MutableStateFlow<Set<LinkedSource>>(emptySet())
+    val syncingSources: StateFlow<Set<LinkedSource>> = _syncingSources.asStateFlow()
+
+    private val _tasteArtists = MutableStateFlow<List<String>>(emptyList())
+    val tasteArtists: StateFlow<List<String>> = _tasteArtists.asStateFlow()
+
+    private val _isRefreshingLibrary = MutableStateFlow(false)
+    val isRefreshingLibrary: StateFlow<Boolean> = _isRefreshingLibrary.asStateFlow()
 
     private val _isImportSheetOpen = MutableStateFlow(false)
     val isImportSheetOpen: StateFlow<Boolean> = _isImportSheetOpen.asStateFlow()
@@ -284,6 +303,8 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         MusicPlayerController.init(appContext)
         MusicLibraryStore.ensureLoaded(appContext)
         OfflineDownloadManager.ensureLoaded(appContext)
+        AccountTasteManager.ensureLoaded(appContext)
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
         audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
 
         refreshLibrarySnapshots()
@@ -343,6 +364,20 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         _offlineDownloads.value = OfflineDownloadManager.getAll(appContext)
         _listeningStats.value = MusicLibraryStore.getListeningStats(appContext)
         _searchHistory.value = MusicLibraryStore.searchHistory.value
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
+    }
+
+    fun refreshAllLibraryData() {
+        viewModelScope.launch {
+            _isRefreshingLibrary.value = true
+            try {
+                refreshLibrarySnapshots()
+                refreshRecordings()
+                delay(450L)
+            } finally {
+                _isRefreshingLibrary.value = false
+            }
+        }
     }
 
     // --- Navigation ---
@@ -371,11 +406,95 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         _audioQuality.value = MusicThemeManager.getAudioQuality(appContext)
         _crossfadeSec.value = MusicThemeManager.getCrossfadeSec(appContext)
         _sponsorBlockEnabled.value = MusicThemeManager.isSponsorBlockEnabled(appContext)
+        AccountTasteManager.refreshCookieStatuses()
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
         _isSettingsOpen.value = true
     }
 
     fun closeSettings() {
         _isSettingsOpen.value = false
+    }
+
+    fun openLinkedAccounts() {
+        AccountTasteManager.refreshCookieStatuses()
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
+        _isSettingsOpen.value = false
+        _isLinkedAccountsOpen.value = true
+    }
+
+    fun closeLinkedAccounts() {
+        _isLinkedAccountsOpen.value = false
+    }
+
+    fun saveLinkedAccountInput(source: LinkedSource, input: String) {
+        AccountTasteManager.saveAccountInput(appContext, source, input)
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
+    }
+
+    fun setSyncToFavorites(enabled: Boolean) {
+        AccountTasteManager.setSyncToFavorites(appContext, enabled)
+    }
+
+    fun onWebLoginCompleted(source: LinkedSource, signedInHint: Boolean) {
+        AccountTasteManager.markWebLoginUpdated(appContext, source, signedInHint)
+        _statusBanner.value = "${source.label} account linked! Syncing..."
+        syncLinkedSource(source)
+    }
+
+    fun syncLinkedSource(source: LinkedSource) {
+        if (_syncingSources.value.contains(source)) return
+        viewModelScope.launch {
+            _syncingSources.value = _syncingSources.value + source
+            try {
+                val res = AccountTasteManager.syncSource(appContext, source)
+                refreshLibrarySnapshots()
+                _statusBanner.value = res.message
+                if (res.tracks.isNotEmpty()) {
+                    refreshHomeFeed(_homeFilter.value, forceRefresh = true)
+                }
+            } catch (e: Exception) {
+                _statusBanner.value = "Sync failed for ${source.label}: ${e.message ?: "error"}"
+            } finally {
+                _syncingSources.value = _syncingSources.value - source
+            }
+        }
+    }
+
+    fun syncAllLinkedAccounts() {
+        val connected = AccountTasteManager.accounts.value.values
+            .filter { it.isConnected }
+            .map { it.source }
+        if (connected.isEmpty()) {
+            _statusBanner.value = "Link at least one source first."
+            return
+        }
+        viewModelScope.launch {
+            var totalSynced = 0
+            for (src in connected) {
+                _syncingSources.value = _syncingSources.value + src
+                try {
+                    val res = AccountTasteManager.syncSource(appContext, src)
+                    totalSynced += res.tracks.size
+                } finally {
+                    _syncingSources.value = _syncingSources.value - src
+                }
+            }
+            refreshLibrarySnapshots()
+            _statusBanner.value = if (totalSynced > 0) {
+                "Synced $totalSynced songs across ${connected.size} account(s)!"
+            } else {
+                "Accounts checked. Add playlist links or artists to pull more songs."
+            }
+            if (totalSynced > 0) {
+                refreshHomeFeed(_homeFilter.value, forceRefresh = true)
+            }
+        }
+    }
+
+    fun disconnectLinkedSource(source: LinkedSource) {
+        AccountTasteManager.disconnectSource(appContext, source)
+        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
+        _statusBanner.value = "Disconnected ${source.label}"
     }
 
     fun openImportSheet() {
@@ -411,14 +530,14 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         _addToPlaylistTrack.value = null
     }
 
-    // --- Home Feed (DotMelo Multi-Source) ---
+    // --- Home Feed (DotMelo Multi-Source + Taste Personalization) ---
     fun setHomeFilter(filter: HomeFeedFilter) {
         if (_homeFilter.value == filter && _homeTracks.value.isNotEmpty()) return
         _homeFilter.value = filter
         refreshHomeFeed(filter)
     }
 
-    fun refreshHomeFeed(filter: HomeFeedFilter = _homeFilter.value) {
+    fun refreshHomeFeed(filter: HomeFeedFilter = _homeFilter.value, forceRefresh: Boolean = false) {
         homeLoadJob?.cancel()
         homeLoadJob = viewModelScope.launch {
             _isLoadingHome.value = true
@@ -426,13 +545,26 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
             try {
                 when (filter) {
                     HomeFeedFilter.ALL -> {
-                        val feed = MusicRepository.fetchHomeFeed(forceRefresh = _homeTracks.value.isEmpty())
+                        val taste = AccountTasteManager.getTopTasteArtists(appContext, maxCount = 3)
+                        _tasteArtists.value = AccountTasteManager.getTopTasteArtists(appContext)
+                        val feed = MusicRepository.fetchHomeFeed(forceRefresh = forceRefresh || _homeTracks.value.isEmpty())
                         val artists = runCatching { MusicRepository.fetchPopularArtists() }.getOrDefault(emptyList())
                         _homeArtists.value = artists
                         _homeCollections.value = (feed.spotifyPlaylists + feed.charts + feed.curatedPlaylists + feed.playlists + feed.newAlbums)
                             .distinctBy { it.id }
                             .take(18)
+
+                        // Personalized picks based on linked accounts & listening taste
+                        val tasteTracks = if (taste.isNotEmpty()) {
+                            taste.take(2).flatMap { artist ->
+                                runCatching {
+                                    MusicRepository.searchTracks(artist, limit = 6, filter = MusicSourceFilter.ALL)
+                                }.getOrDefault(emptyList())
+                            }.distinctBy { it.id }
+                        } else emptyList()
+
                         val merged = interleaveTracks(
+                            tasteTracks,
                             feed.trendingTracks,
                             feed.spotifyTracks,
                             feed.appleChartsTracks,
@@ -442,7 +574,9 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                         _homeTracks.value = merged
                     }
                     HomeFeedFilter.MOOD -> {
-                        val list = MusicRepository.searchTracks("acoustic chill romantic hits", limit = 24, filter = MusicSourceFilter.ALL)
+                        val taste = AccountTasteManager.getTopTasteArtists(appContext, maxCount = 1).firstOrNull()
+                        val query = if (!taste.isNullOrBlank()) "$taste acoustic chill romantic" else "acoustic chill romantic hits"
+                        val list = MusicRepository.searchTracks(query, limit = 24, filter = MusicSourceFilter.ALL)
                         _homeTracks.value = list
                     }
                     HomeFeedFilter.KARAOKE -> {
@@ -451,7 +585,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                         _homeTracks.value = interleaveTracks(list, saavn, _localTracks.value)
                     }
                     HomeFeedFilter.VIDEOS -> {
-                        val vids = MusicRepository.fetchMusicVideos("Top Official Music Videos 2026", forceRefresh = false)
+                        val vids = MusicRepository.fetchMusicVideos("Top Official Music Videos 2026", forceRefresh = forceRefresh)
                         _homeTracks.value = vids
                     }
                 }

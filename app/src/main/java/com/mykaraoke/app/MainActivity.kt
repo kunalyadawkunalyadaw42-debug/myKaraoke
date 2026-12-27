@@ -42,6 +42,7 @@ import com.mykaraoke.app.ui.components.AddToPlaylistDialog
 import com.mykaraoke.app.ui.components.CollectionTracksDialog
 import com.mykaraoke.app.ui.components.FloatingBottomNavBar
 import com.mykaraoke.app.ui.components.ImportLinkDialog
+import com.mykaraoke.app.ui.components.LinkedAccountsDialog
 import com.mykaraoke.app.ui.components.MyKaraokeColors
 import com.mykaraoke.app.ui.components.MyKaraokeTopBar
 import com.mykaraoke.app.ui.components.PersistentMiniPlayerBar
@@ -97,6 +98,11 @@ private fun MyKaraokeApp(
     val currentTab by viewModel.currentTab.collectAsState()
     val isSearchOpen by viewModel.isSearchOpen.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
+    val isLinkedAccountsOpen by viewModel.isLinkedAccountsOpen.collectAsState()
+    val linkedAccounts by viewModel.linkedAccounts.collectAsState()
+    val syncToFavorites by viewModel.syncToFavorites.collectAsState()
+    val syncingSources by viewModel.syncingSources.collectAsState()
+    val tasteArtists by viewModel.tasteArtists.collectAsState()
     val isImportSheetOpen by viewModel.isImportSheetOpen.collectAsState()
     val isImportingLink by viewModel.isImportingLink.collectAsState()
     val isConnected by viewModel.isConnected.collectAsState()
@@ -281,6 +287,8 @@ private fun MyKaraokeApp(
             audioQuality = audioQuality,
             crossfadeSec = crossfadeSec,
             sponsorBlockEnabled = sponsorBlockEnabled,
+            linkedAccountsCount = linkedAccounts.values.count { it.isConnected },
+            onOpenLinkedAccounts = viewModel::openLinkedAccounts,
             onSelectQuality = viewModel::setAudioQuality,
             onSelectCrossfade = viewModel::setCrossfadeSec,
             onToggleSponsorBlock = viewModel::setSponsorBlockEnabled,
@@ -290,6 +298,22 @@ private fun MyKaraokeApp(
             onScanLocalAudio = requestScanAudio,
             onPickLocalAudio = { multiAudioPicker.launch(arrayOf("audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/*")) },
             onDismiss = viewModel::closeSettings
+        )
+    }
+
+    if (isLinkedAccountsOpen) {
+        LinkedAccountsDialog(
+            accounts = linkedAccounts,
+            tasteArtists = tasteArtists,
+            syncToFavorites = syncToFavorites,
+            syncingSources = syncingSources,
+            onToggleSyncToFavorites = viewModel::setSyncToFavorites,
+            onSaveInput = viewModel::saveLinkedAccountInput,
+            onWebLoginCompleted = viewModel::onWebLoginCompleted,
+            onSyncSource = viewModel::syncLinkedSource,
+            onSyncAll = viewModel::syncAllLinkedAccounts,
+            onDisconnectSource = viewModel::disconnectLinkedSource,
+            onDismiss = viewModel::closeLinkedAccounts
         )
     }
 

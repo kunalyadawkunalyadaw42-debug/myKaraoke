@@ -1,7 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp)
 }
 
 android {
@@ -9,54 +7,17 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.mykaraoke.app"
+        applicationId = "com.dotmelo.ui"
         minSdk = 23
-        targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    signingConfigs {
-        create("release") {
-            val propsFile = rootProject.file("keystore.properties")
-            val props = if (propsFile.exists()) {
-                propsFile.readLines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains("=") }
-                    .associate {
-                        val idx = it.indexOf('=')
-                        it.substring(0, idx).trim() to it.substring(idx + 1).trim()
-                    }
-            } else {
-                emptyMap()
-            }
-            val ksPath = System.getenv("KEYSTORE_FILE") ?: props["storeFile"]
-            val ksFile = if (!ksPath.isNullOrBlank()) {
-                val f = file(ksPath)
-                if (f.exists()) f else rootProject.file(ksPath)
-            } else {
-                null
-            }
-            if (ksFile != null && ksFile.exists()) {
-                storeFile = ksFile
-                storePassword = System.getenv("STORE_PASSWORD") ?: props["storePassword"]
-                keyAlias = System.getenv("KEY_ALIAS") ?: props["keyAlias"]
-                keyPassword = System.getenv("KEY_PASSWORD") ?: props["keyPassword"]
-            }
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
-        }
+        targetSdk = 35
+        versionCode = 7
+        versionName = "1.0.0-ui-only"
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/AL2.0",
@@ -71,88 +32,67 @@ android {
 
     buildTypes {
         release {
-            val releaseKs = signingConfigs.getByName("release").storeFile
-            signingConfig = if (releaseKs != null && releaseKs.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
 
     buildFeatures {
         viewBinding = true
-        compose = true
     }
 }
 
 dependencies {
-    // Core AndroidX — sab string notation (catalog accessor issue khatam)
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    implementation("com.google.android.material:material:1.12.0")
+    // Pure AndroidX UI dependencies only — no song library, no network, no playback backend
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.constraintlayout)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.material)
+}
 
-    // Jetpack Compose (myKaraoke original UI powered by DotMelo engine)
-    val composeBom = platform(libs.androidx.compose.bom)
-    implementation(composeBom)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    debugImplementation(libs.androidx.compose.ui.tooling)
-
-    // Testing
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
-
-    // RecyclerView + CSV + Image + Networking (DoH & HTTP/2)
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
-    implementation("io.coil-kt:coil:2.7.0")
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.opencsv:opencsv:5.9")
-
-    // ExoPlayer
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
-    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
-
-    // Room
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
-
-    // Lifecycle
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")
-
-    // Palette for Apple Music dynamic artwork glow
-    implementation("androidx.palette:palette-ktx:1.0.0")
-
-    // NewPipeExtractor for YouTube Music / Song search & audio download + minSdk 23 desugaring
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1") {
-        exclude(group = "com.google.protobuf", module = "protobuf-java")
+configurations.all {
+    resolutionStrategy {
+        force(
+            "androidx.lifecycle:lifecycle-runtime:2.8.7",
+            "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7",
+            "androidx.lifecycle:lifecycle-viewmodel:2.8.7",
+            "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7",
+            "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7",
+            "androidx.lifecycle:lifecycle-process:2.8.7",
+            "androidx.lifecycle:lifecycle-livedata:2.8.7",
+            "androidx.lifecycle:lifecycle-livedata-core:2.8.7",
+            "androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7",
+            "androidx.lifecycle:lifecycle-common:2.8.7",
+            "androidx.annotation:annotation:1.10.0",
+            "androidx.annotation:annotation-jvm:1.10.0",
+            "androidx.annotation:annotation-experimental:1.4.1",
+            "androidx.concurrent:concurrent-futures:1.2.0",
+            "androidx.startup:startup-runtime:1.2.0",
+            "androidx.customview:customview:1.1.0",
+            "androidx.drawerlayout:drawerlayout:1.1.1",
+            "androidx.emoji2:emoji2-views-helper:1.3.0",
+            "androidx.exifinterface:exifinterface:1.3.7",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0",
+            "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
+            "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10",
+            "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10",
+            "com.google.errorprone:error_prone_annotations:2.38.0",
+            "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+            "androidx.collection:collection:1.4.4",
+            "androidx.collection:collection-jvm:1.4.4",
+            "androidx.arch.core:core-common:2.2.0",
+            "androidx.arch.core:core-runtime:2.2.0"
+        )
     }
-    implementation("com.github.TeamNewPipe:nanojson:c7a6c1c08d16b6d5ecded34758e6415e07be2166")
 }

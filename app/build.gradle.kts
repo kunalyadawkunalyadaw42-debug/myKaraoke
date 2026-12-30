@@ -1,40 +1,31 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
-    namespace = "com.dotmelo.music"
-    compileSdk = 36
+    namespace = "com.mykaraoke.app"
+    compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.dotmelo.ui"
-        minSdk = 23
-        targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.0-ui-only"
-    }
+        applicationId = "com.mykaraoke.app"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = "1.0.0"
 
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-        resources {
-            excludes += setOf(
-                "META-INF/AL2.0",
-                "META-INF/LGPL2.1",
-                "META-INF/LICENSE*",
-                "META-INF/NOTICE*",
-                "META-INF/DEPENDENCIES",
-                "DebugProbesKt.bin"
-            )
-        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -44,55 +35,58 @@ android {
     }
 
     buildFeatures {
-        viewBinding = true
+        compose = true
+        buildConfig = false
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
     }
 }
 
 dependencies {
-    // Pure AndroidX UI dependencies only — no song library, no network, no playback backend
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.activity.ktx)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.activity.compose)
     implementation(libs.material)
-}
 
-configurations.all {
-    resolutionStrategy {
-        force(
-            "androidx.lifecycle:lifecycle-runtime:2.8.7",
-            "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7",
-            "androidx.lifecycle:lifecycle-viewmodel:2.8.7",
-            "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7",
-            "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7",
-            "androidx.lifecycle:lifecycle-process:2.8.7",
-            "androidx.lifecycle:lifecycle-livedata:2.8.7",
-            "androidx.lifecycle:lifecycle-livedata-core:2.8.7",
-            "androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7",
-            "androidx.lifecycle:lifecycle-common:2.8.7",
-            "androidx.annotation:annotation:1.10.0",
-            "androidx.annotation:annotation-jvm:1.10.0",
-            "androidx.annotation:annotation-experimental:1.4.1",
-            "androidx.concurrent:concurrent-futures:1.2.0",
-            "androidx.startup:startup-runtime:1.2.0",
-            "androidx.customview:customview:1.1.0",
-            "androidx.drawerlayout:drawerlayout:1.1.1",
-            "androidx.emoji2:emoji2-views-helper:1.3.0",
-            "androidx.exifinterface:exifinterface:1.3.7",
-            "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
-            "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
-            "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0",
-            "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0",
-            "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
-            "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10",
-            "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10",
-            "com.google.errorprone:error_prone_annotations:2.38.0",
-            "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
-            "androidx.collection:collection:1.4.4",
-            "androidx.collection:collection-jvm:1.4.4",
-            "androidx.arch.core:core-common:2.2.0",
-            "androidx.arch.core:core-runtime:2.2.0"
-        )
-    }
+    val composeBom = platform(libs.androidx.compose.bom)
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // Room Database (offline metadata, favorites, playlists, cached .lrc lyrics)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // Media3 ExoPlayer & SonicAudioProcessor (local playback, vocal cut, pitch/speed)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.common)
+
+    // OkHttp (LRCLIB synced lyrics + Spotify link metadata parser)
+    implementation(libs.okhttp)
+
+    // Open-source YouTube IFrame player (no API keys required)
+    implementation(libs.android.youtube.player)
+
+    // Coroutines
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(composeBom)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

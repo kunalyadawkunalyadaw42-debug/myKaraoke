@@ -1,104 +1,12 @@
-# DotMelo Release R8 / ProGuard Rules (AGP 9.3+)
+# Keep Room database & entities
+-keep class com.mykaraoke.app.data.db.** { *; }
 
--keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*
+# Keep android-youtube-player JS bridge
+-keepclassmembers class com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayerBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.pierfrancescosoffritti.androidyoutubeplayer.core.player.** { *; }
 
-# Strip verbose & debug logs in release while keeping warning/error logs diagnosable
--assumenosideeffects class android.util.Log {
-    public static boolean isLoggable(java.lang.String, int);
-    public static int v(...);
-    public static int d(...);
-    public static int i(...);
-}
-
-# Manifest components & launcher aliases
--keep class com.dotmelo.music.OttApp {
-    public <init>();
-}
--keep class com.dotmelo.music.ui.MainActivity {
-    public <init>();
-}
--keep class com.dotmelo.music.music.MusicPlayerActivity {
-    public <init>();
-}
--keep class com.dotmelo.music.music.MusicVideoActivity {
-    public <init>();
-}
--keep class com.dotmelo.music.music.MusicFlowActivity {
-    public <init>();
-}
--keep class com.dotmelo.music.music.ArtistProfileActivity {
-    public <init>();
-}
--keep class com.mykaraoke.app.MainActivity {
-    public <init>();
-}
--keep class com.mykaraoke.app.ui.KaraokeStudioActivity {
-    public <init>();
-}
--keep class com.dotmelo.music.music.MusicPlaybackService {
-    public <init>();
-}
-
-# Keep Fragment classes and constructors referenced by FragmentManager / XML
--keep class * extends androidx.fragment.app.Fragment {
-    public <init>(...);
-}
-
-# Keep ViewBinding inflate/bind reflection helpers
--keepclassmembers class * implements androidx.viewbinding.ViewBinding {
-    public static *** inflate(...);
-    public static *** bind(...);
-}
-
-# Keep Serializable extras passed between Activities in Intents
--keepnames class * implements java.io.Serializable
--keepclassmembers class * implements java.io.Serializable {
-    static final long serialVersionUID;
-    private static final java.io.ObjectStreamField[] serialPersistentFields;
-    !static !transient <fields>;
-    private void writeObject(java.io.ObjectOutputStream);
-    private void readObject(java.io.ObjectInputStream);
-    java.lang.Object writeReplace();
-    java.lang.Object readResolve();
-}
--keep class com.dotmelo.music.music.MusicTrack { *; }
--keep class com.dotmelo.music.music.MusicAlbum { *; }
--keep class com.dotmelo.music.music.MusicArtist { *; }
--keep class com.dotmelo.music.music.MusicCollection { *; }
--keep class com.dotmelo.music.music.LyricLine { *; }
--keep class com.dotmelo.music.music.LyricsData { *; }
--keep class com.dotmelo.music.music.MusicVideoActivity$VideoOptionPayload { *; }
--keep class com.dotmelo.music.music.YouTubeNewPipeSource$VideoQualityOption { *; }
--keep class com.dotmelo.music.download.DownloadQualityOption { *; }
--keep class com.dotmelo.music.data.** { *; }
-
-# NewPipeExtractor, NanoJSON & Mozilla Rhino JS engine rules
--keep class org.schabi.newpipe.** { *; }
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.** { *; }
--keep class com.grack.nanojson.** { *; }
--dontwarn org.mozilla.javascript.**
--dontwarn org.mozilla.classfile.**
--dontwarn org.schabi.newpipe.**
--dontwarn com.grack.nanojson.**
-
-# Media3 / ExoPlayer & Coil
--keep class androidx.media3.** { *; }
--dontwarn androidx.media3.**
-
-# Room entities & DAOs generated code
--keep class * extends androidx.room.RoomDatabase {
-    public <init>();
-}
--keep @androidx.room.Entity class * { *; }
--keep @androidx.room.Dao interface * { *; }
-
-# Suppress benign third-party R8 missing-annotation warnings
--dontwarn okio.**
+# OkHttp
 -dontwarn okhttp3.**
--dontwarn javax.annotation.**
--dontwarn org.codehaus.mojo.**
--dontwarn org.apache.commons.**
--dontwarn com.opencsv.**
--dontwarn java.beans.**
--dontwarn java.lang.invoke.**
+-dontwarn okio.**

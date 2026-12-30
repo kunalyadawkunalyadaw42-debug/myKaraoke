@@ -15,12 +15,18 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessorChain
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.mykaraoke.app.data.sources.SimpMusicCatalogSource
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,7 +107,21 @@ class KaraokeAudioPlayer(context: Context) {
         .setPrioritizeTimeOverSizeThresholds(false)
         .build()
 
+    private val httpClient = OkHttpClient.Builder().build()
+
+    private val mediaSourceFactory = DefaultMediaSourceFactory(
+        DefaultDataSource.Factory(
+            appContext,
+            ResolvingDataSource.Factory(OkHttpDataSource.Factory(httpClient)) { spec ->
+                val headers = SimpMusicCatalogSource.mediaHeadersForUrl(spec.uri.toString())
+                if (headers.isEmpty()) spec
+                else spec.buildUpon().setHttpRequestHeaders(spec.httpRequestHeaders + headers).build()
+            }
+        )
+    )
+
     private val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
+        .setMediaSourceFactory(mediaSourceFactory)
         .setLoadControl(loadControl)
         .setAudioAttributes(
             AudioAttributes.Builder()

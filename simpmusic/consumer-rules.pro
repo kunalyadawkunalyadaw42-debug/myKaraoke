@@ -1,0 +1,13 @@
+# Keep SimpMusic serialization models & extractors
+-keep class com.maxrave.kotlinytmusicscraper.models.** { *; }
+-keep class org.simpmusic.lyrics.models.** { *; }
+-keep class com.maxrave.spotify.model.** { *; }
+-keep class dev.maxrave.pipepipe.** { *; }
+-keep class org.schabi.newpipe.** { *; }
+-keep class com.dokar.quickjs.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-dontwarn com.atilika.kuromoji.**
+-dontwarn net.sourceforge.pinyin4j.**
+-dontwarn okhttp3.internal.**
+-dontwarn javax.naming.**
+-dontwarn java.lang.management.**

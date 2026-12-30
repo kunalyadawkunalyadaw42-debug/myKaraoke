@@ -61,11 +61,6 @@ import com.mykaraoke.app.ui.components.MyKaraokeColors
 import com.mykaraoke.app.ui.components.PasteLyricsDialog
 import com.mykaraoke.app.ui.components.SyncedLyricsPanel
 import com.mykaraoke.app.ui.components.formatDurationMs
-import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
-import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
-import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
-import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
-import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -110,58 +105,7 @@ fun MixScreen(
 
     var showPasteLyricsDialog by remember { mutableStateOf(false) }
 
-    val useYouTubeEmbed = currentTrack != null &&
-        currentTrack!!.streamUrl.isBlank() &&
-        !currentTrack!!.youtubeVideoId.isNullOrBlank()
-
-    var activeYtPlayer by remember { mutableStateOf<YouTubePlayer?>(null) }
-    val ytVideoId = currentTrack?.youtubeVideoId
-
-    val youTubePlayerView = remember(context, useYouTubeEmbed) {
-        if (!useYouTubeEmbed) null
-        else YouTubePlayerView(context).apply {
-            enableAutomaticInitialization = false
-            val options = IFramePlayerOptions.Builder(context)
-                .controls(1)
-                .rel(0)
-                .build()
-            initialize(object : AbstractYouTubePlayerListener() {
-                override fun onReady(youTubePlayer: YouTubePlayer) {
-                    activeYtPlayer = youTubePlayer
-                    ytVideoId?.let { youTubePlayer.loadVideo(it, 0f) }
-                }
-
-                override fun onCurrentSecond(youTubePlayer: YouTubePlayer, second: Float) {
-                    viewModel.updateYouTubePlayback(second, true)
-                }
-
-                override fun onStateChange(
-                    youTubePlayer: YouTubePlayer,
-                    state: PlayerConstants.PlayerState
-                ) {
-                    viewModel.updateYouTubePlayback(
-                        ytPosMs / 1000f,
-                        state == PlayerConstants.PlayerState.PLAYING
-                    )
-                }
-            }, true, options)
-        }
-    }
-
-    if (youTubePlayerView != null) {
-        DisposableEffect(lifecycleOwner, youTubePlayerView) {
-            lifecycleOwner.lifecycle.addObserver(youTubePlayerView)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(youTubePlayerView)
-                youTubePlayerView.release()
-            }
-        }
-        LaunchedEffect(ytVideoId, activeYtPlayer) {
-            if (ytVideoId != null && activeYtPlayer != null) {
-                activeYtPlayer?.loadVideo(ytVideoId, 0f)
-            }
-        }
-    }
+    val useYouTubeEmbed = false
 
     Column(
         modifier = modifier
@@ -273,18 +217,6 @@ fun MixScreen(
             }
         }
 
-        // Embedded YouTube player fallback when streaming a YouTube track without direct audio URL
-        if (youTubePlayerView != null) {
-            AndroidView(
-                factory = { youTubePlayerView },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(148.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .testTag("yt_player_view")
-            )
-        }
-
         EarphoneWarningBanner(
             earphoneStatus = earphoneStatus,
             onRefresh = viewModel::refreshEarphoneStatus
@@ -293,8 +225,8 @@ fun MixScreen(
         // Synced Lyrics Panel
         SyncedLyricsPanel(
             parsedLyrics = parsedLyrics,
-            positionMs = if (useYouTubeEmbed) ytPosMs else exoPosMs,
-            isPlaying = if (useYouTubeEmbed) ytIsPlaying else isExoPlaying,
+            positionMs = exoPosMs,
+            isPlaying = isExoPlaying,
             lyricsOffsetMs = lyricsOffsetMs,
             fontSize = fontSize,
             autoScrollSpeed = autoScrollSpeed,
@@ -306,8 +238,7 @@ fun MixScreen(
             onAdjustOffsetMs = viewModel::adjustLyricsOffset,
             onAutoScrollSpeedChange = viewModel::setAutoScrollSpeed,
             onSeekToMs = { target ->
-                if (useYouTubeEmbed) activeYtPlayer?.seekTo(target / 1000f)
-                else viewModel.studioPlayer.seekTo(target)
+                viewModel.studioPlayer.seekTo(target)
             },
             modifier = Modifier
                 .fillMaxWidth()

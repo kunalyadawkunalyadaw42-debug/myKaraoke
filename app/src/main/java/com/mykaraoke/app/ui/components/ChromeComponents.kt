@@ -517,9 +517,14 @@ fun SettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Sources active: YouTube/Piped • JioSaavn • Audius • Local Audio",
+                    text = "Sources active: SimpMusic (YouTube Music) • JioSaavn • Audius • Local Audio",
                     style = MaterialTheme.typography.bodySmall,
                     color = MyKaraokeColors.NeonCyan
+                )
+                Text(
+                    text = "Based on SimpMusic by maxrave-dev (GPLv3)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MyKaraokeColors.ChipTextUnselected
                 )
                 Text(
                     text = "Recordings folder: Music/MyKaraoke/ (44.1 kHz AAC .m4a)",

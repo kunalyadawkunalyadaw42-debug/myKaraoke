@@ -8,7 +8,7 @@ import com.mykaraoke.app.data.lyrics.LrclibClient
 import com.mykaraoke.app.data.sources.AudiusSource
 import com.mykaraoke.app.data.sources.JioSaavnSource
 import com.mykaraoke.app.data.sources.MusicSourceType
-import com.mykaraoke.app.data.sources.PipedYouTubeSource
+import com.mykaraoke.app.data.sources.SimpMusicCatalogSource
 import com.mykaraoke.app.data.sources.UnifiedTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -33,7 +33,6 @@ class MusicCatalogRepository(
     private val karaokeRepository: KaraokeRepository,
     private val jioSaavnSource: JioSaavnSource = JioSaavnSource(),
     private val audiusSource: AudiusSource = AudiusSource(),
-    private val pipedYouTubeSource: PipedYouTubeSource = PipedYouTubeSource(),
     private val spotifyImporter: SpotifyLinkImporter = SpotifyLinkImporter(),
     private val lrclibClient: LrclibClient = LrclibClient()
 ) {
@@ -50,40 +49,28 @@ class MusicCatalogRepository(
 
             when (filter) {
                 HomeFeedFilter.ALL -> {
-                    val saavnDeferred = async { jioSaavnSource.getTrendingOrQuery("top hits", limit = 8) }
-                    val audiusDeferred = async { audiusSource.getTrending(limit = 8) }
-                    val ytDeferred = async {
-                        pipedYouTubeSource.search("popular song karaoke", appendKaraoke = false, limit = 6)
-                    }
+                    val simpDef = async { SimpMusicCatalogSource.fetchHomeTracks(limit = 16) }
+                    val saavnDef = async { runCatching { jioSaavnSource.getTrendingOrQuery("top hits", limit = 6) }.getOrDefault(emptyList()) }
                     interleave(
                         localTracks,
-                        saavnDeferred.await(),
-                        audiusDeferred.await(),
-                        ytDeferred.await()
+                        simpDef.await(),
+                        saavnDef.await()
                     )
                 }
                 HomeFeedFilter.MOOD -> {
-                    val saavnDeferred = async { jioSaavnSource.getTrendingOrQuery("acoustic chill romantic", limit = 8) }
-                    val audiusDeferred = async { audiusSource.getTrending(genre = "Acoustic", limit = 8) }
-                    val ytDeferred = async {
-                        pipedYouTubeSource.search("acoustic chill karaoke", appendKaraoke = false, limit = 6)
-                    }
+                    val simpDef = async { SimpMusicCatalogSource.fetchHomeTracks(moodQuery = "acoustic chill romantic hits", limit = 16) }
+                    val audiusDef = async { runCatching { audiusSource.getTrending(genre = "Acoustic", limit = 6) }.getOrDefault(emptyList()) }
                     interleave(
-                        saavnDeferred.await(),
-                        audiusDeferred.await(),
-                        ytDeferred.await()
+                        simpDef.await(),
+                        audiusDef.await()
                     )
                 }
                 HomeFeedFilter.KARAOKE -> {
-                    val ytDeferred = async {
-                        pipedYouTubeSource.search("karaoke instrumental hits", appendKaraoke = false, limit = 10)
-                    }
-                    val saavnDeferred = async { jioSaavnSource.getTrendingOrQuery("karaoke instrumental", limit = 8) }
-                    val audiusDeferred = async { audiusSource.search("instrumental", limit = 8) }
+                    val simpDef = async { SimpMusicCatalogSource.fetchHomeTracks(moodQuery = "karaoke instrumental hits", limit = 16) }
+                    val saavnDef = async { runCatching { jioSaavnSource.getTrendingOrQuery("karaoke instrumental", limit = 6) }.getOrDefault(emptyList()) }
                     interleave(
-                        ytDeferred.await(),
-                        saavnDeferred.await(),
-                        audiusDeferred.await(),
+                        simpDef.await(),
+                        saavnDef.await(),
                         localTracks
                     )
                 }
@@ -106,27 +93,21 @@ class MusicCatalogRepository(
                 }
                 .map { it.toUnifiedTrack() }
 
-            val ytDeferred = async {
-                withTimeoutOrNull(6_000L) {
-                    pipedYouTubeSource.search(trimmed, appendKaraoke = false, limit = 8)
+            val simpDef = async {
+                withTimeoutOrNull(10_000L) {
+                    SimpMusicCatalogSource.searchSongs(trimmed, limit = 16)
                 }.orEmpty()
             }
-            val saavnDeferred = async {
+            val saavnDef = async {
                 withTimeoutOrNull(6_000L) {
-                    jioSaavnSource.getTrendingOrQuery(trimmed, limit = 8)
-                }.orEmpty()
-            }
-            val audiusDeferred = async {
-                withTimeoutOrNull(6_000L) {
-                    audiusSource.search(trimmed, limit = 8)
+                    runCatching { jioSaavnSource.getTrendingOrQuery(trimmed, limit = 6) }.getOrDefault(emptyList())
                 }.orEmpty()
             }
 
             interleave(
                 localMatches,
-                saavnDeferred.await(),
-                ytDeferred.await(),
-                audiusDeferred.await()
+                simpDef.await(),
+                saavnDef.await()
             )
         }
     }
@@ -165,12 +146,13 @@ class MusicCatalogRepository(
             }
         }
 
-        // 2. YouTube Link
+        // 2. YouTube Link (powered by SimpMusic)
         val ytId = YouTubeHelper.extractVideoId(trimmed)
         if (ytId != null) {
-            val meta = pipedYouTubeSource.fetchTrackMetadata(ytId)
-            val stream = pipedYouTubeSource.resolveAudioStreamUrl(ytId).orEmpty()
-            val lyrics = lrclibClient.fetchLyrics(meta.title, meta.artist)?.lyrics.orEmpty()
+            val meta = SimpMusicCatalogSource.fetchTrackMetadata(ytId)
+            val stream = SimpMusicCatalogSource.resolveAudioStreamUrl(ytId).orEmpty()
+            val lyrics = SimpMusicCatalogSource.fetchLyrics(meta.title, meta.artist, ytId)?.lyrics
+                ?: lrclibClient.fetchLyrics(meta.title, meta.artist)?.lyrics.orEmpty()
             val track = meta.copy(streamUrl = stream, cachedLyrics = lyrics)
             return@withContext Result.success(
                 LinkImportOutcome(
@@ -189,7 +171,8 @@ class MusicCatalogRepository(
             }
             var lyricsCount = 0
             val enriched = songs.take(10).map { track ->
-                val lyrics = lrclibClient.fetchLyrics(track.title, track.artist)?.lyrics.orEmpty()
+                val lyrics = SimpMusicCatalogSource.fetchLyrics(track.title, track.artist)?.lyrics
+                    ?: lrclibClient.fetchLyrics(track.title, track.artist)?.lyrics.orEmpty()
                 if (lyrics.isNotBlank()) lyricsCount++
                 track.copy(cachedLyrics = lyrics)
             }
@@ -208,32 +191,34 @@ class MusicCatalogRepository(
     suspend fun resolvePlayableTrack(track: UnifiedTrack): UnifiedTrack = withContext(Dispatchers.IO) {
         if (track.streamUrl.isNotBlank()) return@withContext track
 
-        // YouTube -> try Piped audio stream first so ExoPlayer + Vocal Remover works natively
+        // YouTube / SimpMusic -> extract playable stream via SimpMusic PipePipe + FaradayJS + BravePipe
         if (track.youtubeVideoId != null) {
-            val resolvedStream = pipedYouTubeSource.resolveAudioStreamUrl(track.youtubeVideoId)
+            val resolvedStream = SimpMusicCatalogSource.resolveAudioStreamUrl(track.youtubeVideoId)
             if (!resolvedStream.isNullOrBlank()) {
                 return@withContext track.copy(streamUrl = resolvedStream)
             }
             return@withContext track
         }
 
-        // Spotify-imported track -> resolve audio stream from JioSaavn, Audius, or YouTube
+        // Spotify-imported track -> resolve audio stream via SimpMusic YouTube Music first, then JioSaavn/Audius
         if (track.source == MusicSourceType.SPOTIFY) {
             val query = "${track.title} ${track.artist}".trim()
-            val saavn = jioSaavnSource.getTrendingOrQuery(query, limit = 1).firstOrNull()
+            val yt = SimpMusicCatalogSource.searchSongs(query, limit = 1).firstOrNull()
+            if (yt?.youtubeVideoId != null) {
+                val stream = SimpMusicCatalogSource.resolveAudioStreamUrl(yt.youtubeVideoId).orEmpty()
+                if (stream.isNotBlank()) {
+                    return@withContext track.copy(
+                        streamUrl = stream,
+                        youtubeVideoId = yt.youtubeVideoId,
+                        artworkUrl = yt.artworkUrl.ifBlank { track.artworkUrl }
+                    )
+                }
+            }
+            val saavn = runCatching { jioSaavnSource.getTrendingOrQuery(query, limit = 1).firstOrNull() }.getOrNull()
             if (saavn != null && saavn.streamUrl.isNotBlank()) {
                 return@withContext track.copy(streamUrl = saavn.streamUrl, artworkUrl = saavn.artworkUrl)
             }
-            val yt = pipedYouTubeSource.search(query, appendKaraoke = true, limit = 1).firstOrNull()
-            if (yt?.youtubeVideoId != null) {
-                val stream = pipedYouTubeSource.resolveAudioStreamUrl(yt.youtubeVideoId).orEmpty()
-                return@withContext track.copy(
-                    streamUrl = stream,
-                    youtubeVideoId = yt.youtubeVideoId,
-                    artworkUrl = yt.artworkUrl
-                )
-            }
-            val audius = audiusSource.search(query, limit = 1).firstOrNull()
+            val audius = runCatching { audiusSource.search(query, limit = 1).firstOrNull() }.getOrNull()
             if (audius != null && audius.streamUrl.isNotBlank()) {
                 return@withContext track.copy(streamUrl = audius.streamUrl, artworkUrl = audius.artworkUrl)
             }
@@ -250,22 +235,18 @@ class MusicCatalogRepository(
                 if (i < list.size) out.add(list[i])
             }
         }
-        return out.distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}_${it.source}" }
+        return out.distinctBy { "${it.source.name}:${it.id}" }
     }
 }
 
 fun SongEntity.toUnifiedTrack(): UnifiedTrack = UnifiedTrack(
-    id = "db_$id",
+    id = "local_$id",
     title = title,
     artist = artist,
     album = album,
     durationMs = durationMs,
     streamUrl = uriString,
-    source = when {
-        isLocal && uriString.isNotBlank() -> MusicSourceType.LOCAL
-        !spotifyUrl.isNullOrBlank() -> MusicSourceType.SPOTIFY
-        else -> MusicSourceType.LOCAL
-    },
+    source = if (isLocal) MusicSourceType.LOCAL else MusicSourceType.SPOTIFY,
     sourceUrl = spotifyUrl.orEmpty(),
     localSongId = id,
     isFavorite = isFavorite,

@@ -1,18 +1,6 @@
 package com.mykaraoke.app.data.db
 
-import androidx.room.Entity
-import androidx.room.Index
-import androidx.room.PrimaryKey
-
-@Entity(
-    tableName = "songs",
-    indices = [
-        Index(value = ["uriString"]),
-        Index(value = ["title", "artist"])
-    ]
-)
 data class SongEntity(
-    @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     val title: String,
     val artist: String = "Unknown Artist",

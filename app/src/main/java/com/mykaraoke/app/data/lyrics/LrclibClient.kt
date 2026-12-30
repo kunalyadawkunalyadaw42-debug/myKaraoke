@@ -25,6 +25,12 @@ class LrclibClient(
             val cleanArtist = cleanArtist(artistName)
             if (cleanTitle.isBlank()) return@withContext null
 
+            // 0. Try SimpMusic multi-provider lyrics (SimpMusic API, LRCLIB, KuGou, NetEase, lrc.red)
+            val simp = runCatching {
+                com.mykaraoke.app.data.sources.SimpMusicCatalogSource.fetchLyrics(cleanTitle, cleanArtist)
+            }.getOrNull()
+            if (simp != null) return@withContext simp
+
             // 1. Primary exact lookup via /api/get?track_name=...&artist_name=...
             if (cleanArtist.isNotBlank()) {
                 val direct = queryExactEndpoint(cleanTitle, cleanArtist)

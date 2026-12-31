@@ -39,8 +39,11 @@ class KaraokeAudioPlayer(context: Context) {
     private val appContext = context.applicationContext
 
     private val vocalRemoverProcessor = VocalRemoverAudioProcessor()
+    private val studioFxProcessor = StudioAudioFxProcessor()
     private val sonicProcessor = SonicAudioProcessor()
     val musicPcmTapBuffer = PcmRingBuffer()
+
+    var onTrackEnded: (() -> Unit)? = null
 
     private var tappedSampleRate = 44100
     private var tappedChannelCount = 2
@@ -68,6 +71,7 @@ class KaraokeAudioPlayer(context: Context) {
     private val processorChain = object : AudioProcessorChain {
         private val processors = arrayOf<AudioProcessor>(
             vocalRemoverProcessor,
+            studioFxProcessor,
             sonicProcessor,
             teeProcessor
         )
@@ -153,6 +157,12 @@ class KaraokeAudioPlayer(context: Context) {
     private val _musicVolume = MutableStateFlow(0.85f)
     val musicVolume: StateFlow<Float> = _musicVolume.asStateFlow()
 
+    private val _bassBoost = MutableStateFlow(0f)
+    val bassBoost: StateFlow<Float> = _bassBoost.asStateFlow()
+
+    private val _spatial8dEnabled = MutableStateFlow(false)
+    val spatial8dEnabled: StateFlow<Boolean> = _spatial8dEnabled.asStateFlow()
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
@@ -191,6 +201,7 @@ class KaraokeAudioPlayer(context: Context) {
                 } else if (playbackState == Player.STATE_ENDED) {
                     _isPlaying.value = false
                     handler.removeCallbacks(ticker)
+                    onTrackEnded?.invoke()
                 }
             }
 
@@ -239,6 +250,17 @@ class KaraokeAudioPlayer(context: Context) {
     fun setVocalCut(enabled: Boolean) {
         _vocalCutEnabled.value = enabled
         vocalRemoverProcessor.vocalCutEnabled = enabled
+    }
+
+    fun setBassBoost(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        _bassBoost.value = clamped
+        studioFxProcessor.bassBoostAmount = clamped
+    }
+
+    fun setSpatial8d(enabled: Boolean) {
+        _spatial8dEnabled.value = enabled
+        studioFxProcessor.spatial8dEnabled = enabled
     }
 
     fun setPitchSemitones(semitones: Float) {

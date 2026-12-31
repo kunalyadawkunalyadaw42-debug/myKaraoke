@@ -1,6 +1,7 @@
 package com.mykaraoke.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -29,7 +30,9 @@ import com.mykaraoke.app.data.repository.RecordingsRepository
 import com.mykaraoke.app.data.repository.SavedRecording
 import com.mykaraoke.app.data.repository.toUnifiedTrack
 import com.mykaraoke.app.data.sources.MusicSourceType
+import com.mykaraoke.app.data.sources.SimpMusicCatalogSource
 import com.mykaraoke.app.data.sources.UnifiedTrack
+import com.mykaraoke.app.ui.components.PlayerStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +54,8 @@ enum class LibrarySection(val title: String) {
     DOWNLOADED("Downloaded"),
     PLAYLISTS("My Playlists")
 }
+
+enum class RepeatMode { OFF, ALL, ONE }
 
 enum class LyricsFontSize(val label: String, val sp: Int) {
     SMALL("S", 15),
@@ -195,10 +200,38 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     private val _isRecordingPlaying = MutableStateFlow(false)
     val isRecordingPlaying: StateFlow<Boolean> = _isRecordingPlaying.asStateFlow()
 
+    private val prefs = appContext.getSharedPreferences("mykaraoke_prefs", Context.MODE_PRIVATE)
+
+    private val _playerStyle = MutableStateFlow(PlayerStyle.fromKey(prefs.getString("player_style", null)))
+    val playerStyle: StateFlow<PlayerStyle> = _playerStyle.asStateFlow()
+
+    private val _ytLoggedIn = MutableStateFlow(!prefs.getString("yt_cookie", null).isNullOrBlank())
+    val ytLoggedIn: StateFlow<Boolean> = _ytLoggedIn.asStateFlow()
+
+    private val _isYouTubeLoginOpen = MutableStateFlow(false)
+    val isYouTubeLoginOpen: StateFlow<Boolean> = _isYouTubeLoginOpen.asStateFlow()
+
+    private val _playbackQueue = MutableStateFlow<List<UnifiedTrack>>(emptyList())
+    val playbackQueue: StateFlow<List<UnifiedTrack>> = _playbackQueue.asStateFlow()
+
+    private val _queueIndex = MutableStateFlow(-1)
+    val queueIndex: StateFlow<Int> = _queueIndex.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
     private var lowRamBufferMode = true
     private var homeLoadJob: Job? = null
 
     init {
+        val savedCookie = prefs.getString("yt_cookie", null)
+        if (!savedCookie.isNullOrBlank()) {
+            SimpMusicCatalogSource.setCookie(savedCookie)
+        }
+        studioPlayer.onTrackEnded = { handleTrackEnded() }
         audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         refreshRecordings()
         refreshHomeFeed(HomeFeedFilter.ALL)
@@ -216,6 +249,112 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         })
+    }
+
+    fun setPlayerStyle(style: PlayerStyle) {
+        _playerStyle.value = style
+        prefs.edit().putString("player_style", style.key).apply()
+    }
+
+    fun cyclePlayerStyle() {
+        val all = PlayerStyle.entries
+        val next = all[(all.indexOf(_playerStyle.value) + 1) % all.size]
+        setPlayerStyle(next)
+        _statusBanner.value = "Player style: ${next.label}"
+    }
+
+    fun openYouTubeLogin() { _isYouTubeLoginOpen.value = true }
+    fun closeYouTubeLogin() { _isYouTubeLoginOpen.value = false }
+
+    fun saveYouTubeCookie(cookie: String) {
+        val clean = cookie.trim()
+        if (clean.contains("SID=") || clean.contains("SAPISID=") || clean.contains("LOGIN_INFO=")) {
+            prefs.edit().putString("yt_cookie", clean).apply()
+            SimpMusicCatalogSource.setCookie(clean)
+            _ytLoggedIn.value = true
+            _isYouTubeLoginOpen.value = false
+            _statusBanner.value = "YouTube Music account connected!"
+            refreshHomeFeed(_homeFilter.value)
+        } else {
+            _statusBanner.value = "Please finish signing in before tapping Save."
+        }
+    }
+
+    fun signOutYouTube() {
+        prefs.edit().remove("yt_cookie").apply()
+        SimpMusicCatalogSource.setCookie(null)
+        _ytLoggedIn.value = false
+        _statusBanner.value = "Signed out of YouTube Music account"
+    }
+
+    fun toggleShuffle() {
+        _shuffleEnabled.value = !_shuffleEnabled.value
+        _statusBanner.value = if (_shuffleEnabled.value) "Shuffle ON" else "Shuffle OFF"
+    }
+
+    fun cycleRepeatMode() {
+        _repeatMode.value = when (_repeatMode.value) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        _statusBanner.value = "Repeat: ${_repeatMode.value.name}"
+    }
+
+    fun skipNext() {
+        val q = _playbackQueue.value
+        if (q.isEmpty()) return
+        val nextIdx = if (_shuffleEnabled.value && q.size > 1) {
+            q.indices.filter { it != _queueIndex.value }.random()
+        } else {
+            (_queueIndex.value + 1).let { if (it >= q.size) 0 else it }
+        }
+        _queueIndex.value = nextIdx
+        openTrackInMix(q[nextIdx], openMixTab = false)
+    }
+
+    fun skipPrevious() {
+        val q = _playbackQueue.value
+        if (q.isEmpty()) return
+        if (studioPlayer.positionMs.value > 3500L) {
+            studioPlayer.seekTo(0L)
+            return
+        }
+        val prevIdx = (_queueIndex.value - 1).let { if (it < 0) q.lastIndex else it }
+        _queueIndex.value = prevIdx
+        openTrackInMix(q[prevIdx], openMixTab = false)
+    }
+
+    fun removeFromQueue(index: Int) {
+        val q = _playbackQueue.value.toMutableList()
+        if (index !in q.indices) return
+        q.removeAt(index)
+        _playbackQueue.value = q
+        val cur = _queueIndex.value
+        _queueIndex.value = when {
+            q.isEmpty() -> -1
+            index < cur -> (cur - 1).coerceAtLeast(0)
+            index == cur -> cur.coerceAtMost(q.lastIndex)
+            else -> cur
+        }
+    }
+
+    private fun handleTrackEnded() {
+        val q = _playbackQueue.value
+        when (_repeatMode.value) {
+            RepeatMode.ONE -> {
+                studioPlayer.seekTo(0L)
+                studioPlayer.play()
+            }
+            RepeatMode.ALL -> if (q.isNotEmpty()) skipNext()
+            RepeatMode.OFF -> {
+                val next = _queueIndex.value + 1
+                if (next in q.indices) {
+                    _queueIndex.value = next
+                    openTrackInMix(q[next], openMixTab = false)
+                }
+            }
+        }
     }
 
     private fun checkNetworkConnected(): Boolean {
@@ -360,7 +499,20 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // --- Unified Playback & Mix (Karaoke) ---
-    fun openTrackInMix(track: UnifiedTrack, openMixTab: Boolean = true) {
+    fun openTrackInMix(
+        track: UnifiedTrack,
+        openMixTab: Boolean = true,
+        queue: List<UnifiedTrack>? = null
+    ) {
+        if (!queue.isNullOrEmpty()) {
+            _playbackQueue.value = queue
+            _queueIndex.value = queue.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
+        } else if (_playbackQueue.value.none { it.id == track.id }) {
+            _playbackQueue.value = _playbackQueue.value + track
+            _queueIndex.value = _playbackQueue.value.lastIndex
+        } else {
+            _queueIndex.value = _playbackQueue.value.indexOfFirst { it.id == track.id }
+        }
         viewModelScope.launch {
             recordingsPlayer.pause()
             _playingRecordingUri.value = null

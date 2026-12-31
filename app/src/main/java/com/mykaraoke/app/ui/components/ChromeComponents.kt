@@ -1,6 +1,7 @@
 package com.mykaraoke.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,28 +89,44 @@ fun MyKaraokeTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
-            Text(
-                text = "myKaraoke",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isConnected) MyKaraokeColors.NeonGreen else MyKaraokeColors.IcGrey)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(MyKaraokeColors.CardElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "myKaraoke logo",
+                    modifier = Modifier.size(34.dp)
                 )
-                Spacer(Modifier.width(6.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
                 Text(
-                    text = if (isConnected) "CONNECTED" else "OFFLINE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                    color = if (isConnected) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected
+                    text = "myKaraoke",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isConnected) MyKaraokeColors.NeonGreen else MyKaraokeColors.IcGrey)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isConnected) "CONNECTED" else "OFFLINE",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        color = if (isConnected) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected
+                    )
+                }
             }
         }
 
@@ -193,11 +212,10 @@ fun PersistentMiniPlayerBar(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_music_note),
-                    contentDescription = null,
-                    tint = MyKaraokeColors.NeonGreen,
-                    modifier = Modifier.size(20.dp)
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "myKaraoke",
+                    modifier = Modifier.size(36.dp)
                 )
             }
 
@@ -506,6 +524,11 @@ fun ImportLinkDialog(
 
 @Composable
 fun SettingsDialog(
+    playerStyle: PlayerStyle,
+    onSelectPlayerStyle: (PlayerStyle) -> Unit,
+    ytLoggedIn: Boolean,
+    onOpenYouTubeLogin: () -> Unit,
+    onSignOutYouTube: () -> Unit,
     onScanLocalAudio: () -> Unit,
     onPickLocalAudio: () -> Unit,
     onDismiss: () -> Unit
@@ -513,18 +536,151 @@ fun SettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MyKaraokeColors.CardDark,
-        title = { Text("myKaraoke Settings", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "myKaraoke",
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("myKaraoke Settings", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Account / Login Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MyKaraokeColors.BgDarkSecondary,
+                    border = BorderStroke(
+                        1.dp,
+                        if (ytLoggedIn) MyKaraokeColors.NeonGreen.copy(alpha = 0.5f) else MyKaraokeColors.CardBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Account Login (Optional)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (ytLoggedIn) {
+                                        "YouTube Music session connected"
+                                    } else {
+                                        "Sign in for personalized playlists & history"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ytLoggedIn) MyKaraokeColors.NeonGreen else MyKaraokeColors.ChipTextUnselected
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenYouTubeLogin()
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MyKaraokeColors.NeonGreen,
+                                    contentColor = MyKaraokeColors.BgDark
+                                )
+                            ) {
+                                Text(
+                                    text = if (ytLoggedIn) "Reconnect" else "Sign In",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (ytLoggedIn) {
+                                OutlinedButton(
+                                    onClick = onSignOutYouTube,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Sign Out", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4 Player Style Selector
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Now Playing Style",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    val styleRows = PlayerStyle.entries.chunked(2)
+                    styleRows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { style ->
+                                val selected = playerStyle == style
+                                Surface(
+                                    onClick = { onSelectPlayerStyle(style) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) MyKaraokeColors.NeonGreen.copy(alpha = 0.14f) else MyKaraokeColors.BgDarkSecondary,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MyKaraokeColors.NeonGreen else MyKaraokeColors.CardBorder
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = style.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) MyKaraokeColors.NeonGreen else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = style.subtitle,
+                                            fontSize = 10.sp,
+                                            color = MyKaraokeColors.ChipTextUnselected,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Sources & Device Storage
                 Text(
-                    text = "Sources active: SimpMusic (YouTube Music) • JioSaavn • Audius • Local Audio",
+                    text = "Sources active: YouTube Music • JioSaavn • Audius • Local Audio",
                     style = MaterialTheme.typography.bodySmall,
                     color = MyKaraokeColors.NeonCyan
-                )
-                Text(
-                    text = "Based on SimpMusic by maxrave-dev (GPLv3)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MyKaraokeColors.ChipTextUnselected
                 )
                 Text(
                     text = "Recordings folder: Music/MyKaraoke/ (44.1 kHz AAC .m4a)",
@@ -556,6 +712,31 @@ fun SettingsDialog(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) { Text("Scan Device", fontSize = 12.sp) }
+                }
+
+                // About / Open-Source Credits (GPLv3 Section 7)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MyKaraokeColors.BgDarkSecondary,
+                    border = BorderStroke(1.dp, MyKaraokeColors.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "About / Open-Source Credits",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Based on SimpMusic by maxrave-dev - https://github.com/maxrave-dev/SimpMusic",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MyKaraokeColors.ChipTextUnselected
+                        )
+                    }
                 }
             }
         },

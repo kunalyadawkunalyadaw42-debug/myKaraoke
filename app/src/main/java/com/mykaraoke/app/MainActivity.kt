@@ -39,6 +39,7 @@ import com.mykaraoke.app.ui.components.MyKaraokeColors
 import com.mykaraoke.app.ui.components.MyKaraokeTopBar
 import com.mykaraoke.app.ui.components.PersistentMiniPlayerBar
 import com.mykaraoke.app.ui.components.SettingsDialog
+import com.mykaraoke.app.ui.components.YouTubeLoginDialog
 import com.mykaraoke.app.ui.screens.HomeScreen
 import com.mykaraoke.app.ui.screens.LibraryScreen
 import com.mykaraoke.app.ui.screens.MixScreen
@@ -91,6 +92,9 @@ private fun MyKaraokeApp(
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val isImportSheetOpen by viewModel.isImportSheetOpen.collectAsState()
     val isImportingLink by viewModel.isImportingLink.collectAsState()
+    val playerStyle by viewModel.playerStyle.collectAsState()
+    val ytLoggedIn by viewModel.ytLoggedIn.collectAsState()
+    val isYouTubeLoginOpen by viewModel.isYouTubeLoginOpen.collectAsState()
     val isConnected by viewModel.isConnected.collectAsState()
     val isMicRecording by viewModel.recorderMixer.isRecording.collectAsState()
     val recordingDurationMs by viewModel.recorderMixer.recordingDurationMs.collectAsState()
@@ -304,11 +308,23 @@ private fun MyKaraokeApp(
 
     if (isSettingsOpen) {
         SettingsDialog(
+            playerStyle = playerStyle,
+            onSelectPlayerStyle = viewModel::setPlayerStyle,
+            ytLoggedIn = ytLoggedIn,
+            onOpenYouTubeLogin = viewModel::openYouTubeLogin,
+            onSignOutYouTube = viewModel::signOutYouTube,
             onScanLocalAudio = requestScanAudio,
             onPickLocalAudio = {
                 multiAudioPicker.launch(arrayOf("audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/*"))
             },
             onDismiss = viewModel::closeSettings
+        )
+    }
+
+    if (isYouTubeLoginOpen) {
+        YouTubeLoginDialog(
+            onSaveCookie = viewModel::saveYouTubeCookie,
+            onDismiss = viewModel::closeYouTubeLogin
         )
     }
 }

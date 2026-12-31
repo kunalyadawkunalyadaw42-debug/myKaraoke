@@ -210,7 +210,7 @@ fun LibraryScreen(
                         val track = song.toUnifiedTrack()
                         UnifiedTrackRow(
                             track = track,
-                            onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                            onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = localTracks.map { it.toUnifiedTrack() }) },
                             onToggleFavorite = { viewModel.toggleSongEntityFavorite(song) }
                         )
                     }
@@ -291,7 +291,7 @@ fun LibraryScreen(
                                 val track = song.toUnifiedTrack()
                                 UnifiedTrackRow(
                                     track = track,
-                                    onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                                    onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = favoriteSongs.map { it.toUnifiedTrack() }) },
                                     onToggleFavorite = { viewModel.toggleSongEntityFavorite(song) }
                                 )
                             }
@@ -311,7 +311,7 @@ fun LibraryScreen(
                                 val track = song.toUnifiedTrack()
                                 UnifiedTrackRow(
                                     track = track,
-                                    onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                                    onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = recentSongs.map { it.toUnifiedTrack() }) },
                                     onToggleFavorite = { viewModel.toggleSongEntityFavorite(song) }
                                 )
                             }
@@ -366,7 +366,7 @@ fun LibraryScreen(
                                     val track = song.toUnifiedTrack()
                                     UnifiedTrackRow(
                                         track = track,
-                                        onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                                        onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = localAudio.map { it.toUnifiedTrack() }) },
                                         onToggleFavorite = { viewModel.toggleSongEntityFavorite(song) }
                                     )
                                 }
@@ -389,7 +389,7 @@ fun LibraryScreen(
                                     val track = song.toUnifiedTrack()
                                     UnifiedTrackRow(
                                         track = track,
-                                        onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                                        onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = activePlaylist.songs.map { it.toUnifiedTrack() }) },
                                         onToggleFavorite = { viewModel.toggleSongEntityFavorite(song) }
                                     )
                                 }

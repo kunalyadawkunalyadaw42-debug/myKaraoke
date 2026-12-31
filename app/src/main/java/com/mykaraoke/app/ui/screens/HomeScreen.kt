@@ -240,7 +240,7 @@ fun HomeScreen(
                 items(homeTracks, key = { it.id }) { track ->
                     UnifiedTrackRow(
                         track = track,
-                        onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                        onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = homeTracks) },
                         onToggleFavorite = { viewModel.toggleTrackFavorite(track) }
                     )
                 }

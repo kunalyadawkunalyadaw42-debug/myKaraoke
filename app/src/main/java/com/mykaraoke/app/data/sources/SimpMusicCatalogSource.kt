@@ -38,6 +38,15 @@ object SimpMusicCatalogSource {
     private val streamCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val lyricsCache = ConcurrentHashMap<String, LyricsFetchResult>()
 
+    fun setCookie(cookie: String?) {
+        runCatching {
+            youTube.cookie = cookie?.takeIf { it.isNotBlank() }
+            streamCache.clear()
+        }
+    }
+
+    fun hasCookie(): Boolean = !youTube.cookie.isNullOrBlank()
+
     fun mediaHeadersForUrl(url: String): Map<String, String> {
         val lower = url.lowercase()
         return if (lower.contains("googlevideo.com") || lower.contains("youtube.com")) {
@@ -182,7 +191,7 @@ object SimpMusicCatalogSource {
                     val out = LyricsFetchResult(
                         lyrics = raw,
                         isSynced = !best.syncedLyrics.isNullOrBlank(),
-                        source = "SimpMusic Lyrics"
+                        source = "Synced Lyrics"
                     )
                     lyricsCache[key] = out
                     return@withContext out
@@ -190,7 +199,7 @@ object SimpMusicCatalogSource {
             }
         }
 
-        // 2. Multi-source search via SimpMusic (LRCLIB, KuGou, NetEase, lrc.red)
+        // 2. Multi-source search (LRCLIB, KuGou, NetEase, lrc.red)
         val query = LyricsSearch(
             title = trackName.trim(),
             artist = artistName.trim(),
@@ -204,10 +213,10 @@ object SimpMusicCatalogSource {
             val redDef = async { runCatching { lyricsClient.findLrcRedLyrics(query).getOrNull() }.getOrNull() }
 
             val candidates = listOfNotNull(
-                lrcDef.await()?.firstOrNull()?.lyrics?.let { it to "SimpMusic • LRCLIB" },
-                kuDef.await()?.firstOrNull()?.lyrics?.let { it to "SimpMusic • KuGou" },
-                neDef.await()?.firstOrNull()?.lyrics?.let { it to "SimpMusic • NetEase" },
-                redDef.await()?.firstOrNull()?.lyrics?.let { it to "SimpMusic • lrc.red" }
+                lrcDef.await()?.firstOrNull()?.lyrics?.let { it to "LRCLIB" },
+                kuDef.await()?.firstOrNull()?.lyrics?.let { it to "KuGou" },
+                neDef.await()?.firstOrNull()?.lyrics?.let { it to "NetEase" },
+                redDef.await()?.firstOrNull()?.lyrics?.let { it to "Synced Lyrics" }
             )
             candidates.firstNotNullOfOrNull { (lyr, src) -> lyr.toFetchResult(src)?.takeIf { it.isSynced } }
                 ?: candidates.firstNotNullOfOrNull { (lyr, src) -> lyr.toFetchResult(src) }

@@ -211,7 +211,7 @@ fun SearchScreen(
                 items(visibleResults, key = { it.id }) { track ->
                     UnifiedTrackRow(
                         track = track,
-                        onClick = { viewModel.openTrackInMix(track, openMixTab = true) },
+                        onClick = { viewModel.openTrackInMix(track, openMixTab = true, queue = visibleResults) },
                         onToggleFavorite = { viewModel.toggleTrackFavorite(track) },
                         modifier = Modifier.testTag("search_result_row")
                     )
